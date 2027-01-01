@@ -84,6 +84,11 @@
     { reels: "single", ads: true, suggestions: true, grey: false, color: null, videosLeft: true, paused: false };
   var firstReel = null;
   var dirty = true;
+  var everything = true; // tout revérifier, sinon seulement les publications de `touched`
+  var touched = new Set();
+  var known = new WeakSet();
+  var changes = 0;
+  var lastPath = "";
   var lastPage = "";
   var colored = [];
   var watched = new WeakMap(); // vidéo -> { src, seconds, at }
@@ -114,6 +119,9 @@
       "top:auto!important;bottom:auto!important;transform:none!important}" +
     "[data-dose-cell=create]>:not([data-dose-search]),[data-dose-bar=row]>[data-dose-cell=explore]," +
       "[data-dose-bar=row]>[data-dose-cell=empty]{display:none!important}" +
+    "[data-dose-photo]{margin:0!important;padding:0!important}" +
+    "[data-dose-bar=row] img{width:26px!important;height:26px!important;min-width:26px!important;max-width:none!important;" +
+      "flex:none!important;object-fit:cover!important;border-radius:50%!important}" +
     "[data-dose-search]{display:flex;flex:1;align-self:stretch;align-items:center;justify-content:center;min-height:44px;" +
       "color:rgb(var(--ig-primary-text))!important;-webkit-tap-highlight-color:transparent}";
 
@@ -122,6 +130,8 @@
     var css = "[data-dose-hide]{height:0!important;min-height:0!important;margin:0!important;padding:0!important;" +
       "border:0!important;overflow:hidden!important;visibility:hidden!important}";
     css += GLASS;
+    css += "[data-dose-stop]{display:none!important}[data-dose-end]::after{content:'Tu as tout vu. Tire vers le bas pour actualiser.';" +
+      "display:block;padding:48px 32px 140px;text-align:center;font-size:15px;line-height:1.4;color:rgb(var(--ig-secondary-text))}";
     if (config.reels !== "all") css += "a[href='/reels/'],[data-dose-bar=row]>[data-dose-cell=reels]{display:none!important}";
     if (config.grey) css += "img,video{filter:grayscale(1)!important}";
     if (!config.videosLeft) css += "video:not([data-dose-ok]){filter:blur(24px)!important}";
@@ -152,6 +162,31 @@
       if (node.getAttribute("data-dose-hide") !== why) node.setAttribute("data-dose-hide", why);
     } else if (node.hasAttribute("data-dose-hide")) {
       node.removeAttribute("data-dose-hide");
+    }
+  }
+
+  // Des publications masquées ne prennent pas de place : Instagram croit le fil vide et en charge sans fin,
+  // ce qui ralentit tout. Après plusieurs publications masquées à la suite, le chargement s'arrête.
+  var HIDDEN_IN_A_ROW = 10;
+  function endFeed(home, posts) {
+    var row = 0;
+    while (row < posts.length && posts[posts.length - 1 - row].hasAttribute("data-dose-hide")) row++;
+    var last = posts[posts.length - 1];
+    var main = last && last.closest("main");
+    var done = home && main && row >= HIDDEN_IN_A_ROW;
+    var old = document.querySelector("[data-dose-end]");
+    if (old && (!done || old !== last.parentElement)) {
+      old.removeAttribute("data-dose-end");
+      document.querySelectorAll("[data-dose-stop]").forEach(function (n) { n.removeAttribute("data-dose-stop"); });
+    }
+    if (!done) return;
+    last.parentElement.setAttribute("data-dose-end", "");
+    for (var n = last; n !== main; n = n.parentElement) {
+      for (var after = n.nextElementSibling; after; after = after.nextElementSibling) {
+        if (!after.matches("article,nav,[data-dose-bar]") && !after.querySelector("article,nav,[data-dose-bar]")) {
+          after.setAttribute("data-dose-stop", "");
+        }
+      }
     }
   }
 
@@ -194,10 +229,12 @@
       else if (cell.getAttribute("data-dose-cell") !== role) cell.setAttribute("data-dose-cell", role);
       // De la case jusqu'à l'icône, tout est centré : les icônes s'alignent et toute la case se touche.
       var icon = cell.querySelector("svg,img");
+      var press = icon && icon.closest("a,button,[role=button]");
+      var inside = icon && icon.tagName === "IMG" && press && cell.contains(press);
       for (var w = icon && icon.parentElement; w && w !== cell; w = w.parentElement) {
-        var box = w.getBoundingClientRect();
-        var small = w.childElementCount > 1 && !w.matches("a,button,[role=button]") && box.width <= 40; // photo, pastille
-        if (!small && !w.closest("[data-dose-search]")) w.setAttribute("data-dose-wrap", "");
+        if (w === press) inside = false;
+        // Le cadre rond de la photo de profil garde sa forme.
+        if (!w.closest("[data-dose-search]")) w.setAttribute(inside ? "data-dose-photo" : "data-dose-wrap", "");
       }
     });
     var tab = row.querySelector("[data-dose-search] svg");
@@ -237,6 +274,8 @@
     var home = location.pathname === "/";
     var posts = document.querySelectorAll("article");
     posts.forEach(function (post) {
+      if (!everything && !touched.has(post) && known.has(post)) return; // déjà vue, et rien n'a changé
+      known.add(post);
       mark(post, reason({
         home: home,
         texts: smallTexts(post),
@@ -244,6 +283,9 @@
         reelLink: !!post.querySelector("a[href*='/reel/']")
       }, config));
     });
+    everything = false;
+    touched = new Set();
+    endFeed(home, posts);
 
     // Blocs « Suggestions pour vous » placés entre les publications.
     document.querySelectorAll("[data-dose-hide=block]").forEach(function (b) { mark(b, null); });
@@ -298,13 +340,42 @@
     }
     return false;
   }
+  // Un Reel reçu en message peut s'ouvrir par-dessus la conversation, sans changer d'adresse.
+  function reelOverChat(node) {
+    if (!/^\/(u\/)?direct\//.test(location.pathname)) return false;
+    return [].some.call(document.querySelectorAll("video"), function (video) {
+      var box = video.getBoundingClientRect();
+      if (box.height < innerHeight * 0.55 || box.bottom < innerHeight * 0.3 || box.top > innerHeight * 0.7) return false;
+      for (var n = node; n && n !== document.body; n = n.parentElement) if (n.contains(video)) return true;
+      return false;
+    });
+  }
   function hold(e) {
-    if (config.reels === "single" && reelId(location.pathname) && !commentsUnder(e.target)) e.preventDefault();
+    if (config.reels === "all" || e.touches && e.touches.length > 1) return;
+    if ((reelId(location.pathname) || reelOverChat(e.target)) && !commentsUnder(e.target)) e.preventDefault();
   }
   document.addEventListener("touchmove", hold, { passive: false, capture: true });
   document.addEventListener("wheel", hold, { passive: false, capture: true });
 
   // --- Suivi de la page : Instagram change d'adresse sans recharger ---
+
+  // Change de page comme le fait le site, sans tout recharger. S'il ne réagit pas, recharge.
+  function go(path, replace) {
+    var before = changes;
+    history[replace ? "replaceState" : "pushState"]({}, "", path);
+    dispatchEvent(new PopStateEvent("popstate", { state: {} }));
+    setTimeout(function () {
+      if (changes === before && location.pathname === path) location.reload();
+    }, 1500);
+  }
+  document.addEventListener("click", function (e) {
+    var link = e.target.closest && e.target.closest("[data-dose-search],[data-dose-bar=row] a[href='/explore/']");
+    if (!link) return;
+    e.preventDefault();
+    e.stopPropagation();
+    var target = config.suggestions ? "/explore/search/" : "/explore/";
+    if (location.pathname !== target) go(target);
+  }, true);
 
   function check() {
     var root = document.documentElement;
@@ -313,9 +384,14 @@
 
     var path = location.pathname;
     var id = reelId(path);
-    var go = redirect(path, config, firstReel);
-    if (go) {
-      if (go !== path) location.replace(go);
+    if (path !== lastPath) {
+      lastPath = path;
+      dirty = everything = true;
+    }
+    var target = redirect(path, config, firstReel);
+    if (target) {
+      if (path.indexOf("/explore") === 0) go(target, true);
+      else if (target !== path) location.replace(target);
       return;
     }
     firstReel = id;
@@ -338,14 +414,22 @@
   window.__dose = {
     apply: function (next) {
       config = next;
-      dirty = true;
+      dirty = everything = true;
       paint();
       if (config.paused) document.querySelectorAll("video,audio").forEach(function (m) { m.pause(); });
       check();
     }
   };
 
-  new MutationObserver(function () { dirty = true; })
+  new MutationObserver(function (records) {
+    dirty = true;
+    changes += records.length;
+    records.forEach(function (record) {
+      var node = record.target.nodeType === 1 ? record.target : record.target.parentElement;
+      var post = node && node.closest("article");
+      if (post) touched.add(post);
+    });
+  })
     .observe(document, { childList: true, subtree: true, characterData: true });
   paint();
   check();

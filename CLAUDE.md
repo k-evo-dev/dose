@@ -27,6 +27,8 @@ réglables. Gratuite et open source, sans aucun coût pour le développeur ni le
 - Compile sur GitHub (Mac Intel, car `macos-latest` restait sans machine libre ; GitHub retire les Mac Intel en 2027).
 - Essayée sur un iPhone virtuel : accueil et page de connexion d'Instagram s'affichent.
 - Installée sur l'iPhone de l'utilisateur, compte connecté (1er janvier 2027). Filtres du fil pas encore confirmés.
+- Fil : après 10 publications masquées à la suite, `endFeed` arrête le chargement, sinon Instagram charge sans fin.
+- Changer de page avec `go()` (pushState + popstate), jamais avec un rechargement, trop lent.
 - Barre du bas : toujours vérifier que les icônes reçoivent la touche (`elementFromPoint`), pas seulement le rendu.
 
 ## Prochaines étapes
