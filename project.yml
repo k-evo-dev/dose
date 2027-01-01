@@ -15,7 +15,7 @@ targets:
     info:
       path: Info.plist
       properties:
-        CFBundleDisplayName: Dose
+        CFBundleDisplayName: Dose Insta
         CFBundleShortVersionString: "1.0"
         CFBundleLocalizations: [fr]
         UILaunchScreen:

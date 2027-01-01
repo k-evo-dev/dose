@@ -158,9 +158,9 @@ struct SettingsView: View {
 
     private var helpSection: some View {
         Section {
-            NavigationLink("Ouvrir Dose à la place d’Instagram") { ReplaceView() }
+            NavigationLink("Ouvrir Dose Insta à la place d’Instagram") { ReplaceView() }
             Button("Effacer mes données Instagram", role: .destructive) { confirming = true }
-                .confirmationDialog("Tu seras déconnecté d’Instagram dans Dose.", isPresented: $confirming,
+                .confirmationDialog("Tu seras déconnecté d’Instagram dans Dose Insta.", isPresented: $confirming,
                                     titleVisibility: .visible) {
                     Button("Effacer et se déconnecter", role: .destructive) {
                         browser.forgetEverything()
@@ -168,7 +168,7 @@ struct SettingsView: View {
                     }
                 }
         } footer: {
-            Text("Dose n’est pas liée à Instagram ni à Meta. Tes réglages et ton bilan restent sur ton téléphone.")
+            Text("Dose Insta n’est pas liée à Instagram ni à Meta. Tes réglages et ton bilan restent sur ton téléphone.")
         }
     }
 }
@@ -243,7 +243,7 @@ struct ReplaceView: View {
                 }
                 Button("Copier dose://instagram") { UIPasteboard.general.string = "dose://instagram" }
             } footer: {
-                Text("Quand tu toucheras Instagram, ton iPhone ouvrira Dose. Tu peux aussi supprimer l’appli Instagram.")
+                Text("Quand tu toucheras Instagram, ton iPhone ouvrira Dose Insta. Tu peux aussi supprimer l’appli Instagram.")
             }
         }
         .navigationTitle("Remplacer Instagram")

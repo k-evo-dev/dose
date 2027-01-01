@@ -7,7 +7,7 @@ Appli **iPhone seulement** qui ouvre directement le site officiel d'Instagram, a
 réglables. Gratuite et open source, sans aucun coût pour le développeur ni les utilisateurs.
 
 ## Décisions de l'utilisateur
-- Nom : **Dose**. Noms refusés : Calme, Mollo. Logo escargot refusé.
+- Nom : **Dose Insta** (sous l'icône et dans l'appli) ; le code, le fichier et l'identifiant restent `Dose`. Noms refusés : Calme, Mollo. Logo escargot refusé.
 - Logo dans l'esprit d'Instagram, sans appareil photo. Couleurs violet et jaune.
 - La version Android ne l'intéresse pas : `android/` et `shared/filters.js` sont l'ancien projet, plus construits.
 - Idées non retenues : fil abonnements seulement, réglages protégés, page d'ouverture au choix,

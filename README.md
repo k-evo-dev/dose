@@ -1,8 +1,8 @@
-# Dose
+# Dose Insta
 
 Instagram sur iPhone, avec tes limites. Gratuit et open source (licence MIT).
 Le site officiel d'Instagram s'ouvre dans l'appli, qui applique tes réglages.
-Dose n'est pas liée à Instagram ni à Meta.
+Dose Insta n'est pas liée à Instagram ni à Meta.
 
 **[Télécharger Dose.ipa](https://github.com/k-evo-dev/dose-instagram/releases/latest/download/Dose.ipa)** ([étapes d'installation](#installer-sur-iphone))
 
@@ -45,7 +45,7 @@ GitHub fabrique l'appli, l'ouvre sur un iPhone virtuel, puis la publie dans **Re
 
 ## Remplacer l'appli Instagram
 
-Les étapes sont dans l'appli : Réglages > Ouvrir Dose à la place d'Instagram.
+Les étapes sont dans l'appli : Réglages > Ouvrir Dose Insta à la place d'Instagram.
 Liens reconnus : `dose://instagram`, `dose://messages`, `dose://open?u=` suivi d'un lien Instagram encodé.
 
 ## Limites connues

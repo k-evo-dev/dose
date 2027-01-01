@@ -96,6 +96,6 @@ jobs:
 
           Avant d'être publiée, cette version a été ouverte automatiquement sur un iPhone virtuel.
           Les filtres n'ont pas encore été essayés sur un compte connecté.
-          Dose n'est pas liée à Instagram ni à Meta.
+          Dose Insta n'est pas liée à Instagram ni à Meta.
           FIN
-          gh release create "$TAG" Dose.ipa 1-accueil.png 2-instagram.png --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Dose ${TAG#v}" --notes-file notes.md --latest
+          gh release create "$TAG" Dose.ipa 1-accueil.png 2-instagram.png --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Dose Insta ${TAG#v}" --notes-file notes.md --latest
