@@ -1,0 +1,18 @@
+plugins {
+    id "com.android.application" version "8.7.3"
+}
+
+android {
+    namespace "org.calme.app"
+    compileSdk 35
+    defaultConfig {
+        applicationId "org.calme.app"
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName "0.1"
+    }
+    sourceSets {
+        main.assets.srcDirs = ["../../shared"]
+    }
+}

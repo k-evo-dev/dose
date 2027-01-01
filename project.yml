@@ -1,0 +1,38 @@
+name: Dose
+options:
+  bundleIdPrefix: org.dose
+  developmentLanguage: fr
+  deploymentTarget:
+    iOS: "16.0"
+targets:
+  Dose:
+    type: application
+    platform: iOS
+    sources:
+      - Sources
+      - path: Web/dose.js
+        buildPhase: resources
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: Dose
+        CFBundleShortVersionString: "1.0"
+        CFBundleLocalizations: [fr]
+        UILaunchScreen:
+          UIColorName: Violet
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSCameraUsageDescription: Pour envoyer des photos et des vidéos sur Instagram.
+        NSMicrophoneUsageDescription: Pour envoyer des vidéos et des messages vocaux sur Instagram.
+        NSPhotoLibraryAddUsageDescription: Pour enregistrer une image depuis Instagram.
+        CFBundleURLTypes:
+          - CFBundleURLName: org.dose.app
+            CFBundleURLSchemes: [dose]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.dose.app
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_VERSION: "5.0"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon

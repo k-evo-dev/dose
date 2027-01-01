@@ -1,0 +1,33 @@
+// Lancer avec : node Web/test.js
+const assert = require("assert");
+const d = require("./dose.js");
+const on = { reels: "single", ads: true, suggestions: true };
+const block = { ...on, reels: "block" }, all = { reels: "all", ads: false, suggestions: false };
+const post = (texts, more) => ({ home: true, texts, adLink: false, reelLink: false, ...more });
+
+assert.equal(d.redirect("/reels/", on, null), "/");
+assert.equal(d.redirect("/reels/AbC-1_/", on, null), null);
+assert.equal(d.redirect("/reels/AbC/", on, "AbC"), null);
+assert.equal(d.redirect("/reels/Suivant/", on, "AbC"), "/reel/AbC/");
+assert.equal(d.redirect("/tom_bzh/reel/AbC/", block, null), "/");
+assert.equal(d.redirect("/tom_bzh/reels/", block, null), null);
+assert.equal(d.redirect("/reels/audio/123/", on, null), "/");
+assert.equal(d.redirect("/reels/", all, null), null);
+assert.equal(d.redirect("/explore/", on, null), "/explore/search/");
+assert.equal(d.redirect("/explore/search/", on, null), null);
+assert.equal(d.redirect("/explore/", all, null), null);
+for (const p of ["/", "/direct/inbox/", "/direct/t/1/", "/p/AbC/", "/stories/tom/1/", "/accounts/login/"])
+  assert.equal(d.redirect(p, block, null), null, p);
+
+assert.equal(d.reason(post(["tom_bzh", "sponsorisé"]), on), "ad");
+assert.equal(d.reason(post([], { adLink: true }), on), "ad");
+assert.equal(d.reason(post(["marque", "suivre"]), on), "suggestion");
+assert.equal(d.reason(post(["ami", "suivre"], { home: false }), on), null);
+assert.equal(d.reason(post(["ami"]), on), null);
+assert.equal(d.reason(post(["ami"], { reelLink: true }), on), null);
+assert.equal(d.reason(post(["ami"], { reelLink: true }), block), "reel");
+assert.equal(d.reason(post(["sponsorisé", "suivre"]), all), null);
+assert.equal(d.clean(" Spon\u200bsorisé\u00a0"), "sponsorisé");
+assert.equal(d.palette("#FFF1DC")["--ig-primary-background"], "255, 241, 220");
+assert.equal(d.palette("#22303A")["--ig-primary-text"], "248, 246, 252");
+console.log("Filtres : tous les tests passent.");

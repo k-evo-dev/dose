@@ -1,0 +1,24 @@
+name: Construire Dose
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  iphone:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: node Web/test.js
+      - run: brew install xcodegen
+      - run: xcodegen generate
+      - run: >
+          xcodebuild -project Dose.xcodeproj -scheme Dose -configuration Release
+          -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+      - run: |
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/Dose.app Payload/
+          zip -r Dose.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Dose-iPhone
+          path: Dose.ipa
