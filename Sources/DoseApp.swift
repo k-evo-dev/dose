@@ -53,6 +53,9 @@ struct MainView: View {
     /// Les stories prennent tout l'écran, sans la barre du haut.
     private var story: Bool { browser.inStory && gate == nil && !browser.failed }
 
+    /// La barre du haut prend moins de place quand on descend, et devant un Reel.
+    private var small: Bool { (browser.small || browser.reel) && gate == nil && !browser.failed }
+
     private var background: Color {
         if story { return .black }
         switch store.options.look {
@@ -79,7 +82,7 @@ struct MainView: View {
     @ViewBuilder private var content: some View {
         if store.welcomed {
             VStack(spacing: 0) {
-                if !story { TopBar(background: background) { settings = true } }
+                if !story { TopBar(background: background, small: small) { settings = true } }
                 ZStack(alignment: .top) {
                     WebContainer(browser: browser, dark: dark)
                         .accessibilityHidden(gate != nil || browser.failed)
@@ -99,6 +102,7 @@ struct MainView: View {
                 }
                 if browser.reel, store.options.reels == .single, gate == nil { ReelBar() }
             }
+            .animation(.easeOut(duration: 0.2), value: small)
             .background(background.ignoresSafeArea())
             // Le site gère lui-même le clavier.
             .ignoresSafeArea(edges: .bottom)
@@ -154,24 +158,25 @@ struct MainView: View {
 struct TopBar: View {
     @EnvironmentObject private var store: Store
     let background: Color
+    let small: Bool
     let openSettings: () -> Void
 
     var body: some View {
         HStack(spacing: 10) {
             if store.options.showRemaining, let left = store.remaining {
                 DoseLevel(level: Double(left) / Double(store.options.minutes * 60))
-                    .frame(width: 22, height: 24)
+                    .frame(width: small ? 12 : 22, height: small ? 13 : 24)
                     .accessibilityHidden(true)
                 Text(left < 60 ? "moins d’une minute" : "\(left / 60) min")
-                    .font(.subheadline.weight(.semibold))
+                    .font((small ? Font.caption2 : .subheadline).weight(.semibold))
                     .monospacedDigit()
                     .accessibilityLabel(left < 60 ? "Moins d’une minute restante" : "\(left / 60) minutes restantes")
             }
             Spacer()
             Button(action: openSettings) {
                 Image(systemName: "slider.horizontal.3")
-                    .font(.body.weight(.semibold))
-                    .frame(width: 48, height: 44)
+                    .font((small ? Font.caption2 : .body).weight(.semibold))
+                    .frame(width: 48, height: small ? 22 : 44)
                     .contentShape(Rectangle())
             }
             .accessibilityLabel("Réglages")

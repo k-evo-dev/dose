@@ -50,7 +50,7 @@ jobs:
           xcodebuild -project Dose.xcodeproj -scheme Dose -configuration Debug
           -sdk iphonesimulator -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
       - name: Ouvrir l'appli
-        timeout-minutes: 25
+        timeout-minutes: 35
         run: |
           mkdir captures
           ID=$(xcrun simctl list devices available | grep -E "iPhone" | head -1 | grep -oE "[0-9A-F-]{36}")
@@ -66,6 +66,21 @@ jobs:
           xcrun simctl launch "$ID" org.dose.app
           photo 2-instagram 60
           ouverte
+          # Un faux compte connecté, pour voir le profil, les messages et la transition.
+          export SIMCTL_CHILD_DOSE_ESSAI="$PWD/Web/essai.html"
+          essai() {
+            xcrun simctl terminate "$ID" org.dose.app || true
+            SIMCTL_CHILD_DOSE_ACTION="$2" xcrun simctl launch "$ID" org.dose.app
+            photo "$1" 50
+            ouverte
+          }
+          essai 3-fil "scrollTo(0,500)"
+          essai 4-profil "document.querySelector('[data-dose-tab=profile]').click()"
+          essai 5-creer "document.querySelector('[data-dose-tab=profile]').click();setTimeout(()=>document.querySelector('[data-dose-do=create]').click(),6000)"
+          xcrun simctl io "$ID" recordVideo --codec h264 --force captures/transition.mp4 &
+          FILM=$!
+          essai 6-messages "document.querySelector('[data-dose-tab=direct]').click()"
+          kill -INT $FILM && wait $FILM || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -98,4 +113,4 @@ jobs:
           Les filtres n'ont pas encore été essayés sur un compte connecté.
           Dose Insta n'est pas liée à Instagram ni à Meta.
           FIN
-          gh release create "$TAG" Dose.ipa 1-accueil.png 2-instagram.png --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Dose Insta ${TAG#v}" --notes-file notes.md --latest
+          gh release create "$TAG" Dose.ipa *.png transition.mp4 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Dose Insta ${TAG#v}" --notes-file notes.md --latest

@@ -99,61 +99,52 @@
 
   // --- Apparence et éléments masqués ---
 
-  // Barre du bas, aux mesures de la vraie appli : capsule translucide, pastille derrière le menu actif.
+  // Barre du bas, aux mesures de la vraie appli : capsule de verre, pastille derrière le menu actif.
+  // Celle du site est cachée : elle disparaît dans les messages.
   var GLASS =
-    "[data-dose-bar=clear]{background:none!important;border:0!important;box-shadow:none!important;pointer-events:none!important}" +
-    "[data-dose-bar=glass]{pointer-events:auto!important;left:22px!important;right:22px!important;" +
-      "bottom:max(12px,calc(env(safe-area-inset-bottom,0px) - 11px))!important;box-sizing:border-box!important;" +
-      "width:auto!important;height:62px!important;min-height:0!important;padding:0!important;margin:0!important;border:0!important;" +
-      "border-radius:31px!important;overflow:hidden!important;background:rgba(var(--ig-primary-background),.78)!important;" +
-      "-webkit-backdrop-filter:blur(18px) saturate(180%);backdrop-filter:blur(18px) saturate(180%);" +
-      "box-shadow:inset 0 0 0 1px rgba(var(--ig-primary-text),.22),0 6px 24px rgba(0,0,0,.18)!important}" +
-    "[data-dose-bar=row]::before{content:'';position:absolute;top:5px;bottom:5px;border-radius:26px;" +
+    "[data-dose-old]{opacity:0!important;visibility:hidden!important;pointer-events:none!important}" +
+    "[data-dose-old] *{visibility:hidden!important;pointer-events:none!important}" +
+    "[data-dose-nav]{position:fixed;left:22px;right:22px;bottom:max(12px,calc(env(safe-area-inset-bottom,0px) - 11px));" +
+      "height:62px;box-sizing:border-box;padding:0 5px;display:flex;border-radius:31px;overflow:hidden;" +
+      "background:rgba(var(--ig-primary-background),.4);color:rgb(var(--ig-primary-text));" +
+      "-webkit-backdrop-filter:blur(16px) saturate(190%);backdrop-filter:blur(16px) saturate(190%);" +
+      "box-shadow:inset 0 0 0 1px rgba(var(--ig-primary-text),.16),inset 0 1px 1px rgba(255,255,255,.35),0 6px 24px rgba(0,0,0,.16)}" +
+    "[data-dose-nav][hidden]{display:none}" +
+    "[data-dose-nav]::before{content:'';position:absolute;top:5px;bottom:5px;border-radius:26px;" +
       "width:calc((100% - 10px)/var(--dose-tabs,4));left:calc(5px + (100% - 10px)/var(--dose-tabs,4)*var(--dose-tab,0));" +
-      "background:rgba(var(--ig-primary-text),.2);transition:left .38s cubic-bezier(.3,1.25,.5,1)}" +
-    // Instagram ajoute ici un trait et un cache opaque pour le bas de l'iPhone.
-    "[data-dose-bar=glass]::before,[data-dose-bar=glass]::after,[data-dose-bar=clear]::before,[data-dose-bar=clear]::after{" +
-      "content:none!important}" +
-    "[data-dose-bar=glass] [data-dose-bar]{pointer-events:auto!important;width:100%!important;height:62px!important;" +
-      "margin:0!important;padding:0!important}" +
-    "[data-dose-bar=row]{display:flex!important;flex-direction:row!important;align-items:stretch!important;" +
-      "position:relative!important;box-sizing:border-box!important;padding:0 5px!important}" +
-    // Chaque case prend la même largeur, avec son icône au milieu.
-    "[data-dose-bar=row]>*,[data-dose-bar=row] [data-dose-wrap]{display:flex!important;flex:1 1 0!important;" +
-      "flex-direction:row!important;align-items:center!important;justify-content:center!important;align-self:stretch!important;" +
-      "min-width:0!important;width:auto!important;height:auto!important;margin:0!important;padding:0!important;" +
-      "position:relative!important;top:auto!important;bottom:auto!important;transform:none!important}" +
-    "[data-dose-cell=create]>:not([data-dose-search]),[data-dose-bar=row]>[data-dose-cell=explore]," +
-      "[data-dose-bar=row]>[data-dose-cell=empty]{display:none!important}" +
-    "[data-dose-photo]{margin:0!important;padding:0!important}" +
-    "[data-dose-bar=row] img{width:26px!important;height:26px!important;min-width:26px!important;max-width:none!important;" +
-      "flex:none!important;object-fit:cover!important;border-radius:50%!important}" +
-    "[data-dose-search]{display:flex;flex:1;align-self:stretch;align-items:center;justify-content:center;min-height:44px;" +
-      "color:rgb(var(--ig-primary-text))!important;-webkit-tap-highlight-color:transparent}";
+      "background:rgba(var(--ig-primary-text),.16);transition:left .38s cubic-bezier(.3,1.25,.5,1)}" +
+    "[data-dose-tab]{position:relative;flex:1 1 0;min-width:0;display:flex;align-items:center;justify-content:center;" +
+      "color:inherit!important;text-decoration:none;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none}" +
+    "[data-dose-tab] svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}" +
+    "[data-dose-tab][aria-current] svg{stroke-width:2.6}" +
+    "[data-dose-tab=home][aria-current] svg,[data-dose-tab=direct][aria-current] svg{fill:currentColor}" +
+    "[data-dose-tab] img{width:27px;height:27px;border-radius:50%;object-fit:cover}" +
+    "[data-dose-tab][aria-current] img{box-shadow:0 0 0 2px currentColor}" +
+    "[data-dose-tab] b{position:absolute;top:9px;left:calc(50% + 4px);min-width:17px;height:17px;box-sizing:border-box;padding:0 4px;" +
+      "border-radius:9px;background:#ff3040;color:#fff;font:600 11px/17px -apple-system,sans-serif;text-align:center}" +
+    "[data-dose-inbox] main{padding-bottom:96px!important}";
 
-  // Passage d'un menu à l'autre : la page glisse dans le sens du menu touché, la barre ne bouge pas.
+  // Passage d'un menu à l'autre : l'ancienne page reste affichée jusqu'à ce que la nouvelle soit prête,
+  // puis les deux glissent. Les animations sont lancées dans `slide`.
   var MOVE =
-    "[data-dose-move] [data-dose-bar=glass]{view-transition-name:dose-bar}" +
-    "::view-transition-group(dose-bar){border-radius:31px;overflow:hidden;" +
-      "-webkit-backdrop-filter:blur(18px) saturate(180%);backdrop-filter:blur(18px) saturate(180%)}" +
+    "[data-dose-move] [data-dose-nav]{view-transition-name:dose-bar}" +
+    "::view-transition{background:rgb(var(--ig-primary-background))}" +
+    "::view-transition-group(dose-bar){border-radius:31px;overflow:hidden;animation:none;" +
+      "-webkit-backdrop-filter:blur(16px) saturate(190%);backdrop-filter:blur(16px) saturate(190%)}" +
     "::view-transition-old(dose-bar){display:none}::view-transition-new(dose-bar){animation:none}" +
-    "::view-transition-old(root),::view-transition-new(root){animation-duration:.36s;" +
-      "animation-timing-function:cubic-bezier(.25,.9,.3,1);animation-fill-mode:both;mix-blend-mode:normal}" +
-    "::view-transition-old(root){animation-name:dose-out}::view-transition-new(root){animation-name:dose-in}" +
-    "@keyframes dose-out{to{transform:translateX(calc(var(--dose-way,1) * -100%))}}" +
-    "@keyframes dose-in{from{transform:translateX(calc(var(--dose-way,1) * 100%))}}" +
-    "@media (prefers-reduced-motion:reduce){::view-transition-old(root),::view-transition-new(root){" +
-      "animation-duration:.01s}[data-dose-bar=row]::before{transition:none}}";
+    "::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}" +
+    "@media (prefers-reduced-motion:reduce){[data-dose-nav]::before{transition:none}}";
 
   var style = document.createElement("style");
   function paint() {
     var css = "[data-dose-hide]{height:0!important;min-height:0!important;margin:0!important;padding:0!important;" +
       "border:0!important;overflow:hidden!important;visibility:hidden!important}";
-    css += GLASS + MOVE;
+    css += GLASS + MOVE + PROFILE;
     css += "[data-dose-stop]{display:none!important}[data-dose-end]::after{content:'Tu as tout vu. Tire vers le bas pour actualiser.';" +
       "display:block;padding:48px 32px 140px;text-align:center;font-size:15px;line-height:1.4;color:rgb(var(--ig-secondary-text))}";
-    if (config.reels !== "all") css += "a[href='/reels/'],[data-dose-bar=row]>[data-dose-cell=reels]{display:none!important}";
+    if (config.reels !== "all") css += "a[href='/reels/']{display:none!important}";
     css += "article,video{touch-action:manipulation}"; // pas de zoom au double appui
+    css += "video[data-dose-fill]{object-fit:cover!important}";
     if (config.grey) css += "img,video{filter:grayscale(1)!important}";
     if (!config.videosLeft) css += "video:not([data-dose-ok]){filter:blur(24px)!important}";
     style.textContent = css;
@@ -204,83 +195,123 @@
     last.parentElement.setAttribute("data-dose-end", "");
     for (var n = last; n !== main; n = n.parentElement) {
       for (var after = n.nextElementSibling; after; after = after.nextElementSibling) {
-        if (!after.matches("article,nav,[data-dose-bar]") && !after.querySelector("article,nav,[data-dose-bar]")) {
+        if (!after.matches("article,nav,[data-dose-old]") && !after.querySelector("article,nav,[data-dose-old]")) {
           after.setAttribute("data-dose-stop", "");
         }
       }
     }
   }
 
-  // Repère la barre du bas à partir de ses liens, car ses classes changent souvent.
-  function dock() {
-    var row = document.querySelector("[data-dose-bar=row]");
-    if (!row) {
-      var links = document.querySelectorAll("a[href='/explore/'],a[href='/reels/'],a[href^='/direct/'],a[href^='/create/']");
-      for (var i = 0; i < links.length && !row; i++) row = inBar(links[i]);
-      if (!row) return;
-      row.setAttribute("data-dose-bar", "row");
-      var glass = false;
-      for (var n = row.parentElement; n && n !== document.body && n.offsetHeight < 90; n = n.parentElement) {
-        var isGlass = !glass && getComputedStyle(n).position === "fixed";
-        glass = glass || isGlass;
-        n.setAttribute("data-dose-bar", isGlass ? "glass" : "clear");
-      }
-    }
-    var cells = [].slice.call(row.children);
-    var plus = createCell(cells.map(function (cell) {
-      var own = function (selector, name) {
-        return [].filter.call(cell.querySelectorAll(selector), function (e) { return !e.closest("[data-dose-search]"); })
-          .map(function (e) { return e.getAttribute(name) || ""; });
-      };
-      return {
-        links: own("a", "href"), icon: own("svg", "class").length > 0,
-        labels: own("[aria-label]", "aria-label").concat([].map.call(cell.querySelectorAll("svg title"), function (t) {
-          return t.textContent;
-        })).map(clean)
-      };
-    }));
-    cells.forEach(function (cell, i) {
-      var role = i === plus ? "create" : cell.querySelector("a[href='/reels/']") ? "reels" :
-        plus >= 0 && cell.querySelector("a[href='/explore/']") ? "explore" :
-        cell.querySelector("svg,img,canvas,a,button,[role=button]") ? null : "empty";
-      var search = cell.querySelector("[data-dose-search]");
-      if (role !== "create" && search) search.remove();
-      if (role === "create" && !search) cell.appendChild(searchTab());
-      if (!role) cell.removeAttribute("data-dose-cell");
-      else if (cell.getAttribute("data-dose-cell") !== role) cell.setAttribute("data-dose-cell", role);
-      // De la case jusqu'à l'icône, tout est centré : les icônes s'alignent et toute la case se touche.
-      var icon = cell.querySelector("svg,img");
-      var press = icon && icon.closest("a,button,[role=button]");
-      var inside = icon && icon.tagName === "IMG" && press && cell.contains(press);
-      for (var w = icon && icon.parentElement; w && w !== cell; w = w.parentElement) {
-        if (w === press) inside = false;
-        // Le cadre rond de la photo de profil garde sa forme.
-        if (!w.closest("[data-dose-search]")) w.setAttribute(inside ? "data-dose-photo" : "data-dose-wrap", "");
-      }
-    });
-    showTab(cells, cells[currentTab(cells)]);
-    var search = row.querySelector("[data-dose-search] svg");
-    if (search) search.setAttribute("stroke-width", /^\/explore\//.test(location.pathname) ? "3" : "2");
+  // --- Barre du bas ---
+
+  var ICONS = {
+    home: "<path d='M3 10.2 12 2.8l9 7.4V20a1.2 1.2 0 0 1-1.2 1.2H15v-6a3 3 0 0 0-6 0v6H4.2A1.2 1.2 0 0 1 3 20z'/>",
+    reels: "<rect x='2.5' y='2.5' width='19' height='19' rx='5.5'/><path d='M10 8.600v6.800l5.6-3.400z' fill='currentColor'/>",
+    direct: "<path d='M21.3 3.3H2.9l6.3 7.1 2.5 10.3zM9.2 10.4l6.3-3.6' />",
+    search: "<circle cx='10.5' cy='10.5' r='8'/><path d='M16.4 16.4 22 22'/>",
+    profile: "<circle cx='12' cy='12' r='9.8'/><circle cx='12' cy='9.7' r='3.4'/><path d='M5.9 19.300c1.1-2.7 3.4-4 6.1-4s5 1.3 6.1 4'/>"
+  };
+  var NAMES = { home: "Accueil", reels: "Reels", direct: "Messages", search: "Rechercher", profile: "Profil" };
+  var nav = null, oldRow = null, lastBar = 0;
+  var hrefs = { home: "/", reels: "/reels/", direct: "/direct/inbox/", profile: "" };
+  var me = ""; // mon pseudo
+  try { me = localStorage.getItem("dose-me") || ""; } catch (e) { /* stockage refusé */ }
+  if (me) hrefs.profile = "/" + me + "/";
+
+  function make(tag, attributes, html) {
+    var node = document.createElement(tag);
+    Object.keys(attributes || {}).forEach(function (k) { node.setAttribute(k, attributes[k]); });
+    if (html) node.innerHTML = html;
+    return node;
+  }
+  function svg(shape) { return "<svg viewBox='0 0 24 24' aria-hidden='true'>" + shape + "</svg>"; }
+
+  function pseudo(path) {
+    var m = /^\/([\w.]+)\/$/.exec(path || "");
+    return m && ["explore", "reels", "direct", "create", "accounts", "stories", "u", "p"].indexOf(m[1]) < 0 ? m[1] : "";
   }
 
-  // L'onglet Recherche qui prend la place du « + ».
-  function searchTab() {
-    var tab = document.createElement("a");
-    tab.setAttribute("data-dose-search", "");
-    tab.setAttribute("aria-label", "Rechercher");
-    tab.href = "/explore/search/";
-    var ns = "http://www.w3.org/2000/svg";
-    var icon = document.createElementNS(ns, "svg");
-    var set = function (node, values) {
-      Object.keys(values).forEach(function (k) { node.setAttribute(k, values[k]); });
-      return node;
-    };
-    set(icon, { width: 24, height: 24, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": 2,
-      "stroke-linecap": "round", "aria-hidden": "true" });
-    icon.appendChild(set(document.createElementNS(ns, "circle"), { cx: 10.5, cy: 10.5, r: 8.5 }));
-    icon.appendChild(set(document.createElementNS(ns, "path"), { d: "M16.6 16.6 22 22" }));
-    tab.appendChild(icon);
-    return tab;
+  // Repère la barre du site à partir de ses liens, car ses classes changent souvent. Elle reste là, cachée :
+  // elle donne mon profil, ma photo, les messages non lus et le bouton pour publier.
+  function findOld() {
+    if (oldRow && oldRow.isConnected) return;
+    oldRow = null;
+    var links = document.querySelectorAll("a[href='/explore/'],a[href='/reels/'],a[href^='/direct/'],a[href^='/u/direct/'],a[href^='/create/']");
+    for (var i = 0; i < links.length && !oldRow; i++) {
+      if (!links[i].closest("[data-dose-nav]")) oldRow = inBar(links[i]);
+    }
+    if (!oldRow) return;
+    oldRow.setAttribute("data-dose-old", "");
+    for (var n = oldRow.parentElement; n && n !== document.body && n.offsetHeight < 110; n = n.parentElement) {
+      if (getComputedStyle(n).position === "fixed") { n.setAttribute("data-dose-old", ""); break; }
+    }
+  }
+
+  function dock() {
+    findOld();
+    var photo = null, unread = null;
+    if (oldRow) {
+      lastBar = Date.now();
+      oldRow.querySelectorAll("a[href]").forEach(function (a) {
+        var path = a.getAttribute("href");
+        var name = pseudo(path);
+        if (/^\/(u\/)?direct\//.test(path)) {
+          hrefs.direct = path;
+          unread = (a.textContent.match(/\d+\+?/) || [""])[0];
+        } else if (name || path === "/u/profile/") {
+          hrefs.profile = path;
+          photo = a.querySelector("img");
+          if (name && name !== me) {
+            me = name;
+            try { localStorage.setItem("dose-me", me); } catch (e) { /* stockage refusé */ }
+          }
+        }
+      });
+    }
+    if (!nav) {
+      nav = make("nav", { "data-dose-nav": "", "aria-label": "Menu" });
+      nav.hidden = true;
+    }
+    if (!nav.isConnected) document.documentElement.appendChild(nav);
+    var tabs = ["home"].concat(config.reels === "all" ? ["reels"] : [], ["direct", "search", "profile"]);
+    if (nav.getAttribute("data-dose-nav") !== tabs.join()) {
+      nav.setAttribute("data-dose-nav", tabs.join());
+      nav.textContent = "";
+      tabs.forEach(function (name) {
+        nav.appendChild(make("a", { "data-dose-tab": name, "aria-label": NAMES[name] }, svg(ICONS[name])));
+      });
+      document.documentElement.style.setProperty("--dose-tabs", tabs.length);
+    }
+    [].forEach.call(nav.children, function (a) {
+      var name = a.getAttribute("data-dose-tab");
+      var href = name === "search" ? searchPath() : hrefs[name] || "/accounts/login/";
+      if (a.getAttribute("href") !== href) a.setAttribute("href", href);
+    });
+    var mine = nav.querySelector("[data-dose-tab=profile]");
+    if (photo && photo.src && (!mine.querySelector("img") || mine.querySelector("img").src !== photo.src)) {
+      mine.textContent = "";
+      mine.appendChild(make("img", { src: photo.src, alt: "" }));
+    }
+    var direct = nav.querySelector("[data-dose-tab=direct]"), badge = direct.querySelector("b");
+    if (unread !== null && (badge ? badge.textContent : "") !== unread) {
+      if (badge) badge.remove();
+      if (unread) { badge = make("b"); badge.textContent = unread; direct.appendChild(badge); }
+    }
+    showTab(currentTab());
+    showNav();
+  }
+
+  // Visible dans la liste des messages, et partout où le site a la sienne. Pas dans une conversation : on y écrit.
+  function showNav() {
+    var path = location.pathname;
+    var inbox = /^\/(u\/)?direct\/(inbox\/?)?$/.test(path);
+    var hide = /^\/(stories|accounts|challenge|auth_platform|create)\//.test(path) || /^\/(u\/)?direct\/t\//.test(path) ||
+      !inbox && !(oldRow && oldRow.isConnected) && Date.now() - lastBar > 600;
+    if (nav.hidden !== hide) nav.hidden = hide;
+    document.documentElement.toggleAttribute("data-dose-inbox", inbox);
+    var fixed = oldRow && oldRow.closest("[data-dose-old]:not([data-dose-old] [data-dose-old])");
+    var level = fixed && parseInt(getComputedStyle(fixed).zIndex, 10);
+    if (level) nav.style.zIndex = level; else if (!nav.style.zIndex) nav.style.zIndex = 2;
   }
   function inBar(link) {
     for (var n = link.parentElement, i = 0; n && i < 5; n = n.parentElement, i++) {
@@ -350,6 +381,83 @@
   ["play", "playing", "timeupdate"].forEach(function (name) {
     document.addEventListener(name, playing, true); // ces évènements ne remontent pas : capture
   });
+
+  // --- Vidéos plein cadre : pas de bandes sur les côtés ---
+
+  // La vidéo remplit tout son cadre ; ce qui dépasse en haut et en bas est coupé, comme dans la vraie appli.
+  function fill(video) {
+    if (!video.videoWidth || video.videoWidth > video.videoHeight) return; // vidéo en largeur : rien à faire
+    var frame = null;
+    for (var n = video.parentElement, i = 0; n && n !== document.body && i < 8; n = n.parentElement, i++) {
+      var size = n.getBoundingClientRect();
+      if (size.width >= innerWidth * 0.97 && size.height >= 200) { frame = n; break; }
+    }
+    if (!frame) return; // petite vidéo, dans un message par exemple
+    var box = frame.getBoundingClientRect();
+    var height = Math.min(box.height, innerHeight);
+    var key = Math.round(box.width) + "x" + Math.round(height);
+    if (video.getAttribute("data-dose-fill") === key) return;
+    var own = video.getBoundingClientRect();
+    if (own.width < box.width - 2) {
+      // Le site a rétréci la vidéo : on l'élargit, avec les cadres qui la serrent.
+      for (var m = video; m !== frame; m = m.parentElement) {
+        m.style.setProperty("width", "100%", "important");
+        m.style.setProperty("max-width", "none", "important");
+      }
+      video.style.setProperty("height", Math.max(own.height, height) + "px", "important");
+    }
+    video.setAttribute("data-dose-fill", key);
+  }
+
+  // --- Le son activé sur une vidéo reste activé pour les suivantes ---
+
+  var sound = false, touchedAt = 0;
+  try { sound = sessionStorage.getItem("dose-sound") === "1"; } catch (e) { /* stockage refusé */ }
+  // Seulement un vrai appui : faire défiler la page ne compte pas.
+  document.addEventListener("click", function (e) { if (e.isTrusted) touchedAt = Date.now(); }, true);
+  function onScreen(video) {
+    var box = video.getBoundingClientRect();
+    return box.width > 0 && box.top < innerHeight * 0.6 && box.bottom > innerHeight * 0.4;
+  }
+  function unmute(video) {
+    if (!sound || !video.muted || config.paused || video.paused || !onScreen(video)) return;
+    video.muted = false;
+    if (!video.volume) video.volume = 1;
+  }
+  document.addEventListener("volumechange", function (e) {
+    var video = e.target;
+    if (video.tagName !== "VIDEO") return;
+    if (Date.now() - touchedAt < 700 && onScreen(video)) { // c'est moi qui ai touché le bouton du son
+      sound = !video.muted;
+      try { sessionStorage.setItem("dose-sound", sound ? "1" : "0"); } catch (x) { /* stockage refusé */ }
+    }
+  }, true);
+  // Le site coupe le son de chaque nouvelle vidéo : on le remet pour celle qui est à l'écran.
+  function videos() {
+    document.querySelectorAll("video").forEach(function (video) {
+      fill(video);
+      if (Date.now() - touchedAt > 700) unmute(video);
+    });
+  }
+
+  // --- Barre du haut : réduite quand on descend ---
+
+  var small = false, marks = new WeakMap(), turned = 0;
+  document.addEventListener("scroll", function (e) {
+    var node = e.target === document ? document.scrollingElement : e.target;
+    if (!node || node.clientHeight < innerHeight * 0.5 || node.scrollHeight < node.clientHeight + 200) return;
+    var y = node.scrollTop, from = marks.has(node) ? marks.get(node) : 0;
+    if (y < 10) { marks.set(node, 0); return shrink(false); }
+    if (Date.now() - turned < 400) return marks.set(node, y); // la page bouge pendant que la barre change
+    if (small ? y > from : y < from) return marks.set(node, y); // même sens : on avance le repère
+    if (Math.abs(y - from) > 30) { marks.set(node, y); shrink(y > from); }
+  }, { capture: true, passive: true });
+  function shrink(next) {
+    if (small === next) return;
+    small = next;
+    turned = Date.now();
+    send({ type: "bar", small: small });
+  }
 
   // --- Deux appuis rapides sur une vidéo ou une photo : « J'aime » ---
 
@@ -453,6 +561,249 @@
   document.addEventListener("touchmove", hold, { passive: false, capture: true });
   document.addEventListener("wheel", hold, { passive: false, capture: true });
 
+  // --- Mon profil, comme dans la vraie appli ---
+
+  var EDIT = ["modifier le profil", "modifier profil", "edit profile"];
+  var ARCHIVE = ["voir l'archive", "voir les archives", "view archive"];
+  var NEW = ["nouveau", "nouvelle", "new"];
+  var STORY = ["story", "votre story", "your story", "ajouter à la story", "add to story"];
+  var GEAR = ["options", "paramètres", "réglages", "settings"];
+  var PLUS = "<path d='M12 4v16M4 12h16'/>";
+  var SHAPES = {
+    lock: "<rect x='4.5' y='10' width='15' height='11' rx='3'/><path d='M8 10V7a4 4 0 0 1 8 0v3'/>",
+    gear: "<path d='M3 6h18M3 12h18M3 18h18'/>",
+    people: "<circle cx='9.5' cy='8' r='4'/><path d='M2.5 20.5c.6-4 3.4-6 7-6s6.4 2 7 6M19 7v6M16 10h6'/>",
+    heart: "<path d='M12 20.500C5 15.5 2.5 12.3 2.5 8.700A5 5 0 0 1 12 6.600a5 5 0 0 1 9.5 2.100c0 3.6-2.5 6.8-9.5 11.800z'/>",
+    save: "<path d='M19.5 21 12 14.5 4.5 21V3h15z'/>",
+    repost: "<path d='M4 12V8.500A3 3 0 0 1 7 5.500h11.500M15.5 2.500l3 3-3 3M20 12v3.500a3 3 0 0 1-3 3H5.500M8.5 21.500l-3-3 3-3'/>",
+    post: "<rect x='3' y='3' width='18' height='18' rx='4'/><path d='M12 8v8M8 12h8'/>",
+    story: "<circle cx='12' cy='12' r='9' stroke-dasharray='4 3'/><path d='M12 8.500v7M8.5 12h7'/>",
+    top: "<circle cx='12' cy='12' r='9'/><path d='m12 7.5 1.4 2.9 3.1.4-2.3 2.2.6 3.1-2.8-1.5-2.8 1.5.6-3.1-2.3-2.2 3.1-.4z'/>"
+  };
+  SHAPES.reel = ICONS.reels;
+
+  var PROFILE =
+    "[data-dose-gone]{display:none!important}" +
+    "[data-dose-top],[data-dose-actions],[data-dose-lists]{box-sizing:border-box;width:100%;display:flex;align-items:center;" +
+      "color:rgb(var(--ig-primary-text));font-family:-apple-system,system-ui,sans-serif}" +
+    "[data-dose-top]{height:52px;padding:0 6px;justify-content:space-between;position:sticky;top:0;z-index:3;" +
+      "background:rgb(var(--ig-primary-background))}" +
+    "[data-dose-top] strong{display:flex;align-items:center;gap:6px;min-width:0;font-size:22px;font-weight:700}" +
+    "[data-dose-top] strong span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-decoration:underline;" +
+      "text-decoration-thickness:2px;text-underline-offset:5px}" +
+    "[data-dose-top] strong svg{width:17px;height:17px;flex:none}" +
+    "[data-dose-top] button{width:46px;height:46px}" +
+    "[data-dose-ui] svg{width:25px;height:25px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}" +
+    "[data-dose-ui] button{display:flex;align-items:center;justify-content:center;flex:none;margin:0;padding:0;border:0;" +
+      "background:none;color:inherit;font:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}" +
+    "[data-dose-actions]{gap:6px;padding:12px 16px 8px}" +
+    "[data-dose-actions] button{height:36px;border-radius:10px;font-size:14px;font-weight:600;white-space:nowrap;" +
+      "background:rgba(var(--ig-primary-text),.09)}" +
+    "[data-dose-actions] button:not([data-dose-do=people]){flex:1 1 0;min-width:0}" +
+    "[data-dose-actions] [data-dose-do=people]{width:40px}[data-dose-actions] svg{width:19px;height:19px}" +
+    "[data-dose-lists]{padding:4px 8px 10px}" +
+    "[data-dose-lists] button{flex:1 1 0;min-height:48px;gap:7px;font-size:13px;font-weight:600}" +
+    "[data-dose-lists] svg{width:20px;height:20px}" +
+    "[data-dose-sheet]{position:fixed;inset:0;z-index:2147483000;border:0;background:rgba(0,0,0,.45);display:flex;align-items:flex-end}" +
+    "[data-dose-sheet]>div{width:100%;box-sizing:border-box;padding:10px 12px calc(20px + env(safe-area-inset-bottom,0px));" +
+      "border-radius:22px 22px 0 0;background:rgb(var(--ig-elevated-background));color:rgb(var(--ig-primary-text));" +
+      "font-family:-apple-system,system-ui,sans-serif}" +
+    "[data-dose-sheet] h2{margin:12px 0 8px;text-align:center;font-size:17px;font-weight:700}" +
+    "[data-dose-sheet] button{width:100%;min-height:54px;justify-content:flex-start;gap:14px;padding:0 10px;font-size:16px}" +
+    "[data-dose-note]{position:fixed;left:24px;right:24px;bottom:110px;z-index:2147483001;padding:14px 18px;border-radius:16px;" +
+      "background:rgb(var(--ig-primary-text));color:rgb(var(--ig-primary-background));text-align:center;" +
+      "font:600 15px/1.35 -apple-system,system-ui,sans-serif}";
+
+  function button(action, icon, text) {
+    var b = make("button", { type: "button", "data-dose-do": action }, icon ? svg(SHAPES[icon] || icon) : "");
+    if (text) { var t = make("span"); t.textContent = text; b.appendChild(t); }
+    return b;
+  }
+  function named(root, words) {
+    return [].filter.call(root.querySelectorAll("a,button,[role=button]"), function (b) {
+      if (b.closest("[data-dose-ui]")) return false;
+      var icon = b.querySelector("svg");
+      return words.indexOf(clean(b.textContent).replace(/\u2019/g, "'")) >= 0 || icon && words.indexOf(label(icon)) >= 0;
+    });
+  }
+  function note(text) {
+    document.querySelectorAll("[data-dose-note]").forEach(function (n) { n.remove(); });
+    var n = make("div", { "data-dose-note": "", role: "status" });
+    n.textContent = text;
+    document.documentElement.appendChild(n);
+    setTimeout(function () { n.remove(); }, 4000);
+  }
+
+  // Mon compte est-il privé ? Lu dans les données que le site met dans sa propre page.
+  var secret = null, asked = false;
+  function privacy(text) {
+    var at = -1, name = '"username":"' + me + '"';
+    while ((at = text.indexOf(name, at + 1)) >= 0) {
+      var start = text.lastIndexOf("{", at), end = text.indexOf("}", at);
+      var found = /"is_private":(true|false)/.exec(text.slice(start, end < 0 ? undefined : end));
+      if (found) return found[1] === "true";
+    }
+    return null;
+  }
+  function askPrivacy() {
+    if (asked) return;
+    asked = true;
+    [].some.call(document.scripts, function (s) { return (secret = privacy(s.textContent)) !== null; });
+    if (secret !== null) return;
+    fetch("/" + me + "/").then(function (r) { return r.text(); }).then(function (text) {
+      secret = privacy(text);
+      dirty = true;
+    }).catch(function () { /* sans réponse : pas de cadenas */ });
+  }
+
+  function profile() {
+    var inside = me && (location.pathname + "/").indexOf("/" + me + "/") === 0 &&
+      /^\/[\w.]+\/?(reels|saved|tagged|reposts)?\/?$/.test(location.pathname);
+    var main = inside && document.querySelector("main");
+    var tabs = main && main.querySelector("[role=tablist]");
+    var edit = main && ([].filter.call(main.querySelectorAll("a[href^='/accounts/edit']"), function (a) {
+      return !a.closest("[data-dose-ui]");
+    })[0] || named(main, EDIT)[0]);
+    if (!tabs || !edit) { // pas mon profil, ou pas encore affiché
+      document.querySelectorAll("[data-dose-ui=profile]").forEach(function (n) { n.remove(); });
+      document.querySelectorAll("[data-dose-gone]").forEach(function (n) { n.removeAttribute("data-dose-gone"); });
+      return;
+    }
+    askPrivacy();
+    var hideNode = function (n) { if (n && !n.hasAttribute("data-dose-gone")) n.setAttribute("data-dose-gone", ""); };
+
+    var top = main.querySelector("[data-dose-top]");
+    if (!top) {
+      top = make("div", { "data-dose-ui": "profile", "data-dose-top": "" });
+      var plus = button("create", PLUS);
+      plus.setAttribute("aria-label", "Créer");
+      var title = make("strong");
+      title.appendChild(make("span"));
+      title.firstChild.textContent = me;
+      var gear = button("gear", "gear");
+      gear.setAttribute("aria-label", "Paramètres");
+      top.appendChild(plus); top.appendChild(title); top.appendChild(gear);
+      main.insertBefore(top, main.firstChild);
+    }
+    var lock = top.querySelector("strong svg");
+    if (secret && !lock) top.querySelector("strong").insertAdjacentHTML("afterbegin", svg(SHAPES.lock));
+
+    if (!main.querySelector("[data-dose-actions]")) {
+      var actions = make("div", { "data-dose-ui": "profile", "data-dose-actions": "" });
+      actions.appendChild(button("edit", "", "Modifier"));
+      actions.appendChild(button("share", "", "Partager le profil"));
+      var people = button("people", "people");
+      people.setAttribute("aria-label", "Suggestions de comptes à suivre");
+      actions.appendChild(people);
+      var lists = make("div", { "data-dose-ui": "profile", "data-dose-lists": "" });
+      lists.appendChild(button("likes", "heart", "J\u2019aime"));
+      lists.appendChild(button("saved", "save", "Enregistrés"));
+      lists.appendChild(button("reposts", "repost", "Republiés"));
+      tabs.parentElement.insertBefore(actions, tabs);
+      tabs.parentElement.insertBefore(lists, tabs);
+    }
+    // Ce que nos boutons remplacent.
+    hideNode(edit);
+    named(main, ARCHIVE).concat([].slice.call(main.querySelectorAll("a[href^='/archive/']"))).forEach(hideNode);
+    // L'en-tête du site n'a plus que le pseudo et les paramètres, repris dans le nôtre.
+    var gearLink = gearButton(), head = gearLink && gearLink.closest("header");
+    if (head && !main.contains(head) && !head.contains(main)) hideNode(head);
+    // Le pseudo du site ferait doublon avec le nôtre.
+    document.querySelectorAll("header h1,header h2,main h1,main h2").forEach(function (h) {
+      if (clean(h.textContent) === me.toLowerCase() && !h.querySelector("a,button,[role=button]")) hideNode(h);
+    });
+  }
+
+  function gearButton() {
+    return [].filter.call(document.querySelectorAll("a[href^='/accounts/settings'],a[href^='/accounts/edit']"), function (a) {
+      return a.querySelector("svg") && !a.closest("[data-dose-ui]");
+    })[0] || named(document, GEAR)[0];
+  }
+  // Le « + » de la barre du site, cachée : c'est lui qui ouvre le choix des photos.
+  function createButton() {
+    if (!oldRow || !oldRow.isConnected) return null;
+    var cells = [].slice.call(oldRow.children);
+    var at = createCell(cells.map(function (cell) {
+      var all = function (selector, name) {
+        return [].map.call(cell.querySelectorAll(selector), function (e) { return e.getAttribute(name) || ""; });
+      };
+      return {
+        links: all("a", "href"), icon: !!cell.querySelector("svg"),
+        labels: all("[aria-label]", "aria-label").concat([].map.call(cell.querySelectorAll("svg title"), function (t) {
+          return t.textContent;
+        })).map(clean)
+      };
+    }));
+    return at < 0 ? null : cells[at].querySelector("a,button,[role=button]") || cells[at].querySelector("svg").parentElement;
+  }
+
+  function closeSheet() { document.querySelectorAll("[data-dose-sheet]").forEach(function (n) { n.remove(); }); }
+  function createSheet() {
+    closeSheet();
+    var sheet = make("div", { "data-dose-ui": "sheet", "data-dose-sheet": "", role: "dialog", "aria-label": "Créer" });
+    var box = make("div");
+    box.appendChild(make("h2")).textContent = "Créer";
+    box.appendChild(button("new-reel", "reel", "Reel"));
+    box.appendChild(button("new-post", "post", "Publication"));
+    box.appendChild(button("new-story", "story", "Story"));
+    box.appendChild(button("new-top", "top", "Story à la une"));
+    sheet.appendChild(box);
+    document.documentElement.appendChild(sheet);
+  }
+
+  var ACTIONS = {
+    create: createSheet,
+    edit: function () { go("/accounts/edit/"); },
+    people: function () { go("/explore/people/"); },
+    likes: function () { go("/your_activity/interactions/likes/"); },
+    saved: function () { go("/" + me + "/saved/"); },
+    reposts: function () { go("/" + me + "/reposts/"); },
+    gear: function () {
+      var gear = gearButton();
+      if (gear) gear.click(); else go("/accounts/settings/");
+    },
+    share: function () {
+      var url = "https://www.instagram.com/" + me + "/";
+      if (navigator.share) navigator.share({ url: url }).catch(function () { /* partage annulé */ });
+      else navigator.clipboard.writeText(url).then(function () { note("Lien du profil copié"); });
+    },
+    "new-post": function () {
+      var plus = createButton();
+      if (plus) plus.click(); else note("Le bouton pour publier n\u2019est pas disponible sur cette page. Essaie depuis l\u2019accueil.");
+    },
+    "new-story": function () {
+      var plus = createButton();
+      var find = function () {
+        return named(document, STORY).filter(function (b) { return !b.closest("article") && b.offsetWidth > 0; })[0];
+      };
+      var direct = find();
+      if (direct) return direct.click();
+      if (plus) plus.click();
+      setTimeout(function () {
+        var item = find();
+        if (item) return item.click();
+        if (document.querySelector("[role=dialog]")) return;
+        note("Touche « Votre story » en haut de l\u2019accueil pour ajouter une story.");
+        if (location.pathname !== "/") go("/");
+      }, 450);
+    },
+    "new-top": function () {
+      var add = named(document.querySelector("main") || document, NEW)[0];
+      if (add) add.click(); else note("Instagram n\u2019affiche pas la création de story à la une sur cette page.");
+    }
+  };
+  ACTIONS["new-reel"] = ACTIONS["new-post"]; // une vidéo publiée devient un Reel
+
+  document.addEventListener("click", function (e) {
+    var ui = e.target.closest && e.target.closest("[data-dose-ui]");
+    if (!ui) return;
+    e.preventDefault();
+    e.stopPropagation();
+    var b = e.target.closest("[data-dose-do]");
+    if (ui.hasAttribute("data-dose-sheet") && (b || e.target === ui)) closeSheet();
+    if (b) ACTIONS[b.getAttribute("data-dose-do")]();
+  }, true);
+
   // --- Suivi de la page : Instagram change d'adresse sans recharger ---
 
   // Change de page comme le fait le site, sans tout recharger. S'il ne réagit pas, recharge.
@@ -466,70 +817,92 @@
   }
   function searchPath() { return config.suggestions ? "/explore/search/" : "/explore/"; }
 
-  // Le numéro du menu où l'on se trouve, ou -1.
-  function currentTab(cells) {
-    return cells.findIndex(function (cell) {
-      var link = cell.querySelector(cell.getAttribute("data-dose-cell") === "create" ? "[data-dose-search]" : "a[href]");
-      if (!link) return false;
-      var first = function (path) { return path.replace(/^\/u\//, "/").split("/")[1]; };
-      var root = first(link.pathname), here = first(location.pathname);
-      return root === here && (root || location.pathname === "/");
-    });
+  // Le menu où l'on se trouve, ou "".
+  function currentTab() {
+    var first = function (path) { return path.replace(/^\/u\//, "/").split("/")[1]; };
+    var here = location.pathname;
+    if (here === "/") return "home";
+    if (/^\/explore\//.test(here)) return "search";
+    return ["direct", "reels", "profile"].filter(function (name) {
+      return hrefs[name] && first(hrefs[name]) === first(here);
+    })[0] || "";
   }
 
   // Place la pastille. Sur une page sans menu (une publication…), elle reste où elle était.
   var tab = 0;
-  function showTab(cells, cell) {
-    var shown = cells.filter(function (c) { return c.offsetWidth > 0; });
-    var place = shown.indexOf(cell);
-    if (place >= 0) {
-      tab = cells.indexOf(cell);
-      document.documentElement.style.setProperty("--dose-tab", place);
-    }
-    document.documentElement.style.setProperty("--dose-tabs", shown.length || 4);
+  function showTab(name) {
+    var link = name && nav.querySelector("[data-dose-tab=" + name + "]");
+    if (!link || link.hasAttribute("aria-current")) return;
+    nav.querySelectorAll("[aria-current]").forEach(function (a) { a.removeAttribute("aria-current"); });
+    link.setAttribute("aria-current", "page");
+    tab = [].indexOf.call(nav.children, link);
+    document.documentElement.style.setProperty("--dose-tab", tab);
   }
 
-  var passing = false; // la touche que l'on renvoie nous-mêmes au site
-  document.addEventListener("click", function (e) {
-    var cell = e.target.closest && e.target.closest("[data-dose-bar=row]>*");
-    var link = cell && e.target.closest("a[href]");
-    if (!link || passing) return;
-    var search = link.matches("[data-dose-search],[href='/explore/']");
-    var cells = [].slice.call(cell.parentElement.children);
-    var from = currentTab(cells), to = cells.indexOf(cell);
-    if (from === to && !search) return; // déjà dans ce menu : le site remonte en haut
-
-    e.preventDefault();
-    e.stopPropagation();
-    var start = location.pathname, before = changes, old = tab;
-    showTab(cells, cell);
-    if (search && start === searchPath()) return;
-    var open = function () {
-      if (search) return go(searchPath());
-      passing = true;
-      try { link.click(); } finally { passing = false; }
-    };
-    if (!document.startViewTransition || document.hidden) return open();
-
-    var root = document.documentElement;
-    root.style.setProperty("--dose-way", to >= (from < 0 ? old : from) ? 1 : -1);
-    root.setAttribute("data-dose-move", "");
-    var move = document.startViewTransition(function () {
-      open();
-      // Attend la nouvelle page, mais jamais longtemps.
-      return new Promise(function (done) {
-        var tries = 0;
-        var wait = setInterval(function () {
-          if (++tries < 20 && (location.pathname === start || changes === before)) return;
-          clearInterval(wait);
-          setTimeout(done, 30);
-        }, 16);
-      });
+  // Ouvre un menu. Le lien du site est le plus rapide ; sinon on change l'adresse nous-mêmes.
+  function visit(path) {
+    var link = oldRow && oldRow.isConnected && [].find.call(oldRow.querySelectorAll("a[href]"), function (a) {
+      return a.getAttribute("href") === path;
     });
-    move.ready.catch(function () { /* transition passée : la page change quand même */ });
+    if (link && !/^\/explore\//.test(path)) link.click(); else go(path);
+  }
+
+  // La nouvelle page a-t-elle quelque chose à montrer ?
+  function filled() {
+    var main = document.querySelector("main") || document.body;
+    if ([].some.call(main.querySelectorAll("[role=progressbar]"), function (n) { return n.offsetHeight > 0; })) return false;
+    var seen = 0;
+    var nodes = main.querySelectorAll("img,a,input,h1,h2,[role=button],span");
+    for (var i = 0; i < nodes.length && i < 200 && seen < 4; i++) {
+      var box = nodes[i].getBoundingClientRect();
+      if (box.width > 8 && box.height > 8 && box.top < innerHeight && box.bottom > 0) seen++;
+    }
+    return seen >= 4;
+  }
+  // Appelle `done` dès que la page est prête, au plus tard après `most` ms.
+  function whenReady(start, before, most, done) {
+    var begin = Date.now(), good = 0;
+    var timer = setInterval(function () {
+      good = location.pathname !== start && changes !== before && filled() ? good + 1 : 0;
+      if (good < 3 && Date.now() - begin < most) return;
+      clearInterval(timer);
+      done();
+    }, 40);
+  }
+
+  function slide(way, open) {
+    var root = document.documentElement;
+    var start = location.pathname, before = changes;
+    root.setAttribute("data-dose-move", "");
+    var move = document.startViewTransition(open);
     move.updateCallbackDone.catch(function () {});
+    move.ready.then(function () {
+      var animate = function (name, from, to) {
+        var a = root.animate([{ transform: "translateX(" + from + "%)" }, { transform: "translateX(" + to + "%)" }],
+          { duration: matchMedia("(prefers-reduced-motion:reduce)").matches ? 1 : 340, fill: "both",
+            easing: "cubic-bezier(.25,.9,.3,1)", pseudoElement: "::view-transition-" + name + "(root)" });
+        a.pause(); // l'ancienne page reste affichée en attendant
+        return a;
+      };
+      var both = [animate("old", 0, way * -100), animate("new", way * 100, 0)];
+      whenReady(start, before, 1500, function () { both.forEach(function (a) { a.play(); }); });
+    }).catch(function () { /* transition passée : la page change quand même */ });
     var end = function () { root.removeAttribute("data-dose-move"); };
     move.finished.then(end, end);
+  }
+
+  document.addEventListener("click", function (e) {
+    var link = e.target.closest && e.target.closest("[data-dose-tab]");
+    if (!link) return;
+    e.preventDefault();
+    e.stopPropagation();
+    var name = link.getAttribute("data-dose-tab"), path = link.getAttribute("href");
+    if (location.pathname === path) { scrollTo({ top: 0, behavior: "smooth" }); return; }
+    var from = tab, same = currentTab() === name;
+    showTab(name);
+    var open = function () { visit(path); };
+    if (same || !document.startViewTransition || document.hidden) return open();
+    slide(tab >= from ? 1 : -1, open);
   }, true);
 
   function check() {
@@ -542,6 +915,8 @@
     if (path !== lastPath) {
       lastPath = path;
       dirty = everything = true;
+      closeSheet();
+      shrink(false);
     }
     var target = redirect(path, config, firstReel);
     if (target) {
@@ -554,7 +929,10 @@
     if (dirty) {
       dirty = false;
       scan();
+      profile();
     }
+    if (nav) showNav();
+    videos();
     var page = {
       type: "page", path: path, reel: !!id,
       noVideo: !!id && !config.videosLeft && !document.querySelector("video[data-dose-ok]")

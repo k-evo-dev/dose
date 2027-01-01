@@ -31,6 +31,9 @@ réglables. Gratuite et open source, sans aucun coût pour le développeur ni le
 - Changer de page avec `go()` (pushState + popstate), jamais avec un rechargement, trop lent.
 - Modèle visuel : la vraie appli Instagram, sans les Reels (barre en capsule, pastille du menu actif, pages qui glissent, double appui pour aimer).
 - Dans Chrome, simuler le bas de l'iPhone (`Emulation.setSafeAreaInsetsOverride`, 34 px) : le site y ajoute des éléments invisibles sinon.
+- La barre du bas est la nôtre (`data-dose-nav`) ; celle du site reste cachée (`data-dose-old`) et fournit profil, photo, non lus et bouton « + ».
+- `Web/essai.html` : faux compte connecté, chargé sur l'iPhone virtuel (`DOSE_ESSAI`, version Debug seulement). Le vrai site connecté n'a jamais été vu : profil, son et vidéos restent à confirmer par l'utilisateur.
+- Protection du compte ado : ne pas la désactiver ni la contourner.
 - Barre du bas : toujours vérifier que les icônes reçoivent la touche (`elementFromPoint`), pas seulement le rendu.
 
 ## Prochaines étapes

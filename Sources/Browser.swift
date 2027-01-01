@@ -18,6 +18,8 @@ final class Browser: NSObject, ObservableObject {
     @Published private(set) var path = "/"
     @Published private(set) var reel = false
     @Published private(set) var noVideo = false
+    /// La page descend : la barre du haut se réduit.
+    @Published private(set) var small = false
     @Published private(set) var progress = 1.0
     @Published private(set) var loading = false
     @Published private(set) var failed = false
@@ -33,7 +35,8 @@ final class Browser: NSObject, ObservableObject {
     override init() {
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
-        config.mediaTypesRequiringUserActionForPlayback = .audio
+        // Le site démarre ses vidéos sans le son. Ceci permet à dose.js de le garder une fois activé.
+        config.mediaTypesRequiringUserActionForPlayback = []
         // Sans ce suffixe, le site ne reconnaît pas toujours Safari.
         config.applicationNameForUserAgent = "Version/17.0 Mobile/15E148 Safari/604.1"
         view = WKWebView(frame: .zero, configuration: config)
@@ -86,7 +89,26 @@ final class Browser: NSObject, ObservableObject {
         view.load(URLRequest(url: url))
     }
 
-    func openHome() { open(Browser.home) }
+    func openHome() {
+        #if DEBUG
+        if openTrial() { return }
+        #endif
+        open(Browser.home)
+    }
+
+    #if DEBUG
+    /// Essai sur l'iPhone virtuel : un faux compte à la place du site, puis une action.
+    private func openTrial() -> Bool {
+        let environment = ProcessInfo.processInfo.environment
+        guard let file = environment["DOSE_ESSAI"],
+              let html = try? String(contentsOfFile: file, encoding: .utf8) else { return false }
+        view.loadHTMLString(html, baseURL: Browser.home)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in
+            self?.view.evaluateJavaScript((environment["DOSE_ACTION"] ?? "") + ";null", completionHandler: nil)
+        }
+        return true
+    }
+    #endif
 
     func openMessages() { open(URL(string: "https://www.instagram.com/direct/inbox/")!) }
 
@@ -137,6 +159,8 @@ extension Browser: WKScriptMessageHandler {
         switch body["type"] as? String {
         case "video":
             onVideo()
+        case "bar":
+            small = body["small"] as? Bool ?? false
         case "page":
             path = body["path"] as? String ?? "/"
             reel = body["reel"] as? Bool ?? false
@@ -172,6 +196,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         failed = false
+        small = false
         // Sur Instagram, c'est dose.js qui donne l'adresse. Ailleurs (Facebook), elle vient d'ici.
         if let url = webView.url, Browser.isInstagram(url) { return }
         path = webView.url?.path ?? "/"
