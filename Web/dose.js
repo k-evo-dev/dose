@@ -6,6 +6,7 @@
   var SUGGESTION_WORDS = ["suggestions pour vous", "suggestion pour vous", "suggéré pour vous", "suggérée pour vous",
     "suggested for you", "suggested posts", "publications suggérées"];
   var FOLLOW_WORDS = ["suivre", "follow"];
+  var CREATE_WORDS = ["nouvelle publication", "nouveau post", "créer", "new post", "create"];
 
   function clean(text) {
     return (text || "").replace(/[\u200b-\u200f\u2060\ufeff\u00ad]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
@@ -39,6 +40,21 @@
     return null;
   }
 
+  // Quelle case de la barre du bas est le « + » ? `cells` : { links, labels, icon }. Rend son numéro, ou -1.
+  function createCell(cells) {
+    var find = function (test) {
+      var found = cells.map(function (c, i) { return test(c) ? i : -1; }).filter(function (i) { return i >= 0; });
+      return found.length === 1 ? found[0] : -1;
+    };
+    var named = find(function (c) {
+      return c.links.some(function (l) { return /^\/create\//.test(l); }) ||
+        c.labels.some(function (l) { return CREATE_WORDS.indexOf(l) >= 0; });
+    });
+    if (named >= 0 || cells.length < 4) return named;
+    // Autre langue : le « + » est la seule icône qui ne mène à aucune page.
+    return find(function (c) { return c.icon && !c.links.some(function (l) { return /^\/./.test(l) || l === "/"; }); });
+  }
+
   function palette(hex) {
     var n = parseInt(hex.slice(1), 16);
     var bg = [n >> 16 & 255, n >> 8 & 255, n & 255];
@@ -58,7 +74,7 @@
   }
 
   if (typeof module !== "undefined") {
-    module.exports = { redirect: redirect, reason: reason, palette: palette, reelId: reelId, clean: clean };
+    module.exports = { redirect: redirect, reason: reason, palette: palette, reelId: reelId, clean: clean, createCell: createCell };
     return;
   }
   if (!/(^|\.)instagram\.com$/.test(location.hostname)) return;
@@ -81,13 +97,16 @@
   // Barre du bas en verre : capsule flottante, translucide, aux couleurs du thème.
   var GLASS =
     "[data-dose-bar=clear]{background:none!important;border:0!important;box-shadow:none!important;pointer-events:none!important}" +
-    "[data-dose-bar=glass]{pointer-events:auto!important;left:20px!important;right:20px!important;bottom:8px!important;" +
+    "[data-dose-bar=glass]{pointer-events:auto!important;left:20px!important;right:20px!important;bottom:max(8px,calc(env(safe-area-inset-bottom,0px) - 12px))!important;" +
       "width:auto!important;height:58px!important;border:0!important;border-radius:29px!important;overflow:hidden!important;" +
       "background:linear-gradient(rgba(var(--ig-primary-background),.5),rgba(var(--ig-primary-background),.28))!important;" +
       "-webkit-backdrop-filter:blur(10px) saturate(190%);backdrop-filter:blur(10px) saturate(190%);" +
       "box-shadow:inset 0 1.5px 1px -0.5px rgba(255,255,255,.75),inset 0 -1.5px 1px -0.5px rgba(255,255,255,.35)," +
       "inset 0 0 0 .75px rgba(255,255,255,.3),0 0 0 .5px rgba(0,0,0,.1),0 8px 28px rgba(0,0,0,.2)!important}" +
-    "[data-dose-bar=row]{height:58px!important;padding:0 8px!important;justify-content:space-around!important}";
+    "[data-dose-bar=row]{height:58px!important;padding:0 8px!important;justify-content:space-around!important}" +
+    "[data-dose-cell=create]>:not([data-dose-search]),[data-dose-cell=explore]{display:none!important}" +
+    "[data-dose-search]{display:flex;flex:1;align-self:stretch;align-items:center;justify-content:center;min-height:44px;" +
+      "color:rgb(var(--ig-primary-text));-webkit-tap-highlight-color:transparent}";
 
   var style = document.createElement("style");
   function paint() {
@@ -129,21 +148,63 @@
 
   // Repère la barre du bas à partir de ses liens, car ses classes changent souvent.
   function dock() {
-    var link = [].find.call(document.querySelectorAll("a[href='/explore/'],a[href='/reels/']"), function (a) {
-      return a.closest("[data-dose-bar=row]") || inBar(a);
-    });
-    if (!link || link.closest("[data-dose-bar=row]")) return;
-    var row = inBar(link);
-    [].forEach.call(row.children, function (cell) {
-      if (cell.querySelector("a[href='/reels/']")) cell.setAttribute("data-dose-cell", "reels");
-    });
-    row.setAttribute("data-dose-bar", "row");
-    var glass = false;
-    for (var n = row.parentElement; n && n !== document.body && n.offsetHeight < 90; n = n.parentElement) {
-      var isGlass = !glass && getComputedStyle(n).position === "fixed";
-      glass = glass || isGlass;
-      n.setAttribute("data-dose-bar", isGlass ? "glass" : "clear");
+    var row = document.querySelector("[data-dose-bar=row]");
+    if (!row) {
+      var links = document.querySelectorAll("a[href='/explore/'],a[href='/reels/'],a[href^='/direct/'],a[href^='/create/']");
+      for (var i = 0; i < links.length && !row; i++) row = inBar(links[i]);
+      if (!row) return;
+      row.setAttribute("data-dose-bar", "row");
+      var glass = false;
+      for (var n = row.parentElement; n && n !== document.body && n.offsetHeight < 90; n = n.parentElement) {
+        var isGlass = !glass && getComputedStyle(n).position === "fixed";
+        glass = glass || isGlass;
+        n.setAttribute("data-dose-bar", isGlass ? "glass" : "clear");
+      }
     }
+    var cells = [].slice.call(row.children);
+    var plus = createCell(cells.map(function (cell) {
+      var own = function (selector, name) {
+        return [].filter.call(cell.querySelectorAll(selector), function (e) { return !e.closest("[data-dose-search]"); })
+          .map(function (e) { return e.getAttribute(name) || ""; });
+      };
+      return {
+        links: own("a", "href"), icon: own("svg", "class").length > 0,
+        labels: own("[aria-label]", "aria-label").concat([].map.call(cell.querySelectorAll("svg title"), function (t) {
+          return t.textContent;
+        })).map(clean)
+      };
+    }));
+    cells.forEach(function (cell, i) {
+      var role = i === plus ? "create" : cell.querySelector("a[href='/reels/']") ? "reels" :
+        plus >= 0 && cell.querySelector("a[href='/explore/']") ? "explore" : null;
+      var search = cell.querySelector("[data-dose-search]");
+      if (role !== "create" && search) search.remove();
+      if (role === "create" && !search) cell.appendChild(searchTab());
+      if (!role) cell.removeAttribute("data-dose-cell");
+      else if (cell.getAttribute("data-dose-cell") !== role) cell.setAttribute("data-dose-cell", role);
+    });
+    var tab = row.querySelector("[data-dose-search] svg");
+    if (tab) tab.setAttribute("stroke-width", /^\/explore\//.test(location.pathname) ? "3" : "2");
+  }
+
+  // L'onglet Recherche qui prend la place du « + ».
+  function searchTab() {
+    var tab = document.createElement("a");
+    tab.setAttribute("data-dose-search", "");
+    tab.setAttribute("aria-label", "Rechercher");
+    tab.href = "/explore/search/";
+    var ns = "http://www.w3.org/2000/svg";
+    var icon = document.createElementNS(ns, "svg");
+    var set = function (node, values) {
+      Object.keys(values).forEach(function (k) { node.setAttribute(k, values[k]); });
+      return node;
+    };
+    set(icon, { width: 24, height: 24, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": 2,
+      "stroke-linecap": "round", "aria-hidden": "true" });
+    icon.appendChild(set(document.createElementNS(ns, "circle"), { cx: 10.5, cy: 10.5, r: 8.5 }));
+    icon.appendChild(set(document.createElementNS(ns, "path"), { d: "M16.6 16.6 22 22" }));
+    tab.appendChild(icon);
+    return tab;
   }
   function inBar(link) {
     for (var n = link.parentElement, i = 0; n && i < 5; n = n.parentElement, i++) {

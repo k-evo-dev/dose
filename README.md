@@ -4,7 +4,7 @@ Instagram sur iPhone, avec tes limites. Gratuit et open source (licence MIT).
 Le site officiel d'Instagram s'ouvre dans l'appli, qui applique tes réglages.
 Dose n'est pas liée à Instagram ni à Meta.
 
-**[Télécharger Dose.ipa](https://github.com/k-evo-dev/dose/releases/latest/download/Dose.ipa)** ([étapes d'installation](#installer-sur-iphone))
+**[Télécharger Dose.ipa](https://github.com/k-evo-dev/dose-instagram/releases/latest/download/Dose.ipa)** ([étapes d'installation](#installer-sur-iphone))
 
 ![Instagram dans Dose](apercu/dose-instagram.png)
 ![Réglages](apercu/dose-reglages.png)
@@ -30,7 +30,7 @@ passe, il faut compléter les listes de mots en haut de `Web/dose.js`.
 
 Il faut un ordinateur, un câble et un compte Apple gratuit.
 
-1. Télécharge [Dose.ipa](https://github.com/k-evo-dev/dose/releases/latest/download/Dose.ipa) sur l'ordinateur.
+1. Télécharge [Dose.ipa](https://github.com/k-evo-dev/dose-instagram/releases/latest/download/Dose.ipa) sur l'ordinateur.
 2. Installe [Sideloadly](https://sideloadly.io) et branche l'iPhone.
 3. Glisse `Dose.ipa` dans Sideloadly, entre ton compte Apple et clique sur **Start**.
 4. Sur l'iPhone : Réglages > Général > VPN et gestion de l'appareil, fais confiance à ton compte.
