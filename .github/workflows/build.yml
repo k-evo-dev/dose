@@ -11,11 +11,7 @@ concurrency:
 jobs:
   iphone:
     # Mac Intel : gratuits et moins demandés que les Mac récents (macos-latest).
-    strategy:
-      fail-fast: false
-      matrix:
-        mac: [macos-15-intel, macos-26-intel]
-    runs-on: ${{ matrix.mac }}
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v4
       - run: node Web/test.js
@@ -30,5 +26,38 @@ jobs:
           zip -r Dose.ipa Payload
       - uses: actions/upload-artifact@v4
         with:
-          name: Dose-iPhone-${{ matrix.mac }}
+          name: Dose-iPhone
           path: Dose.ipa
+
+  # Ouvre l'appli sur un iPhone virtuel et prend des captures d'écran.
+  essai:
+    runs-on: macos-26-intel
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: xcodegen generate
+      - run: >
+          xcodebuild -project Dose.xcodeproj -scheme Dose -configuration Debug
+          -sdk iphonesimulator -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+      - name: Ouvrir l'appli
+        timeout-minutes: 25
+        run: |
+          mkdir captures
+          ID=$(xcrun simctl list devices available | grep -E "iPhone" | head -1 | grep -oE "[0-9A-F-]{36}")
+          xcrun simctl bootstatus "$ID" -b
+          xcrun simctl install "$ID" build/Build/Products/Debug-iphonesimulator/Dose.app
+          photo() { sleep "$2"; xcrun simctl io "$ID" screenshot "captures/$1.png"; }
+          ouverte() { xcrun simctl spawn "$ID" launchctl list | grep org.dose.app; }
+          xcrun simctl launch "$ID" org.dose.app
+          photo 1-accueil 20
+          ouverte
+          xcrun simctl terminate "$ID" org.dose.app
+          xcrun simctl spawn "$ID" defaults write org.dose.app welcomed -bool true
+          xcrun simctl launch "$ID" org.dose.app
+          photo 2-instagram 60
+          ouverte
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: captures
+          path: captures
