@@ -3,9 +3,19 @@ on:
   push:
   workflow_dispatch:
 
+# Un nouvel envoi remplace la fabrication précédente.
+concurrency:
+  group: dose
+  cancel-in-progress: true
+
 jobs:
   iphone:
-    runs-on: macos-latest
+    # Mac Intel : gratuits et moins demandés que les Mac récents (macos-latest).
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-15-intel, macos-26-intel]
+    runs-on: ${{ matrix.mac }}
     steps:
       - uses: actions/checkout@v4
       - run: node Web/test.js
@@ -20,5 +30,5 @@ jobs:
           zip -r Dose.ipa Payload
       - uses: actions/upload-artifact@v4
         with:
-          name: Dose-iPhone
+          name: Dose-iPhone-${{ matrix.mac }}
           path: Dose.ipa
