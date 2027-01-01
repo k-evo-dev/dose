@@ -61,3 +61,28 @@ jobs:
         with:
           name: captures
           path: captures
+
+  # Met Dose.ipa en téléchargement sur la page du projet, seulement si l'essai a réussi.
+  publier:
+    needs: [iphone, essai]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Dose-iPhone
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v1.0.${{ github.run_number }}
+        run: |
+          cat > notes.md <<'FIN'
+          Télécharge `Dose.ipa` ci-dessous, puis installe-le sur ton iPhone avec Sideloadly ou AltStore.
+          Les étapes sont dans le [README](https://github.com/${{ github.repository }}#installer-sur-iphone).
+
+          Avant d'être publiée, cette version a été ouverte automatiquement sur un iPhone virtuel.
+          Les filtres n'ont pas encore été essayés sur un compte connecté.
+          Dose n'est pas liée à Instagram ni à Meta.
+          FIN
+          gh release create "$TAG" Dose.ipa --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Dose ${TAG#v}" --notes-file notes.md --latest

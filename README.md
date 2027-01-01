@@ -4,6 +4,8 @@ Instagram sur iPhone, avec tes limites. Gratuit et open source (licence MIT).
 Le site officiel d'Instagram s'ouvre dans l'appli, qui applique tes réglages.
 Dose n'est pas liée à Instagram ni à Meta.
 
+**[Télécharger Dose.ipa](https://github.com/k-evo-dev/dose/releases/latest/download/Dose.ipa)** ([étapes d'installation](#installer-sur-iphone))
+
 ![Instagram dans Dose](apercu/dose-instagram.png)
 ![Réglages](apercu/dose-reglages.png)
 ![Limites et bilan](apercu/dose-limites.png)
@@ -24,16 +26,22 @@ passe, il faut compléter les listes de mots en haut de `Web/dose.js`.
 - Thème clair, sombre ou couleur au choix, photos en noir et blanc.
 - Temps restant à l'écran et bilan de la semaine, gardés sur le téléphone.
 
-## Construire l'appli (gratuit, sans Mac)
-
-1. Mets ce dossier dans un dépôt GitHub **public**, avec le dossier caché `.github`.
-2. Ouvre l'onglet **Actions** et attends la fin de « Construire Dose ».
-3. Télécharge `Dose-iPhone`, qui contient `Dose.ipa`.
-
 ## Installer sur iPhone
 
-Installe `Dose.ipa` avec Sideloadly ou AltStore (gratuits) et un compte Apple gratuit.
-Limite d'Apple : l'appli doit être **rafraîchie tous les 7 jours**.
+Il faut un ordinateur, un câble et un compte Apple gratuit.
+
+1. Télécharge [Dose.ipa](https://github.com/k-evo-dev/dose/releases/latest/download/Dose.ipa) sur l'ordinateur.
+2. Installe [Sideloadly](https://sideloadly.io) et branche l'iPhone.
+3. Glisse `Dose.ipa` dans Sideloadly, entre ton compte Apple et clique sur **Start**.
+4. Sur l'iPhone : Réglages > Général > VPN et gestion de l'appareil, fais confiance à ton compte.
+5. Réglages > Confidentialité et sécurité > Mode développeur : active-le et redémarre.
+
+Limite d'Apple : l'appli doit être **rafraîchie tous les 7 jours** (refais l'étape 3).
+
+## Construire l'appli soi-même (gratuit, sans Mac)
+
+Copie ce dépôt avec **Fork**, puis lance « Construire Dose » dans l'onglet **Actions**.
+GitHub fabrique l'appli, l'ouvre sur un iPhone virtuel, puis la publie dans **Releases**.
 
 ## Remplacer l'appli Instagram
 
