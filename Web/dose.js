@@ -78,11 +78,23 @@
 
   // --- Apparence et éléments masqués ---
 
+  // Barre du bas en verre : capsule flottante, translucide, aux couleurs du thème.
+  var GLASS =
+    "[data-dose-bar=clear]{background:none!important;border:0!important;box-shadow:none!important;pointer-events:none!important}" +
+    "[data-dose-bar=glass]{pointer-events:auto!important;left:20px!important;right:20px!important;bottom:8px!important;" +
+      "width:auto!important;height:58px!important;border:0!important;border-radius:29px!important;overflow:hidden!important;" +
+      "background:linear-gradient(rgba(var(--ig-primary-background),.5),rgba(var(--ig-primary-background),.28))!important;" +
+      "-webkit-backdrop-filter:blur(10px) saturate(190%);backdrop-filter:blur(10px) saturate(190%);" +
+      "box-shadow:inset 0 1.5px 1px -0.5px rgba(255,255,255,.75),inset 0 -1.5px 1px -0.5px rgba(255,255,255,.35)," +
+      "inset 0 0 0 .75px rgba(255,255,255,.3),0 0 0 .5px rgba(0,0,0,.1),0 8px 28px rgba(0,0,0,.2)!important}" +
+    "[data-dose-bar=row]{height:58px!important;padding:0 8px!important;justify-content:space-around!important}";
+
   var style = document.createElement("style");
   function paint() {
     var css = "[data-dose-hide]{height:0!important;min-height:0!important;margin:0!important;padding:0!important;" +
       "border:0!important;overflow:hidden!important;visibility:hidden!important}";
-    if (config.reels !== "all") css += "a[href='/reels/']{display:none!important}";
+    if (config.reels !== "all") css += "a[href='/reels/'],[data-dose-cell=reels]{display:none!important}";
+    css += GLASS;
     if (config.grey) css += "img,video{filter:grayscale(1)!important}";
     if (!config.videosLeft) css += "video:not([data-dose-ok]){filter:blur(24px)!important}";
     style.textContent = css;
@@ -115,7 +127,35 @@
     }
   }
 
+  // Repère la barre du bas à partir de ses liens, car ses classes changent souvent.
+  function dock() {
+    var link = [].find.call(document.querySelectorAll("a[href='/explore/'],a[href='/reels/']"), function (a) {
+      return a.closest("[data-dose-bar=row]") || inBar(a);
+    });
+    if (!link || link.closest("[data-dose-bar=row]")) return;
+    var row = inBar(link);
+    [].forEach.call(row.children, function (cell) {
+      if (cell.querySelector("a[href='/reels/']")) cell.setAttribute("data-dose-cell", "reels");
+    });
+    row.setAttribute("data-dose-bar", "row");
+    var glass = false;
+    for (var n = row.parentElement; n && n !== document.body && n.offsetHeight < 90; n = n.parentElement) {
+      var isGlass = !glass && getComputedStyle(n).position === "fixed";
+      glass = glass || isGlass;
+      n.setAttribute("data-dose-bar", isGlass ? "glass" : "clear");
+    }
+  }
+  function inBar(link) {
+    for (var n = link.parentElement, i = 0; n && i < 5; n = n.parentElement, i++) {
+      if (n.childElementCount < 3) continue;
+      var box = n.getBoundingClientRect();
+      return box.height > 0 && box.height < 90 && box.bottom > innerHeight - 50 && box.width > innerWidth * 0.8 ? n : null;
+    }
+    return null;
+  }
+
   function scan() {
+    dock();
     var home = location.pathname === "/";
     var posts = document.querySelectorAll("article");
     posts.forEach(function (post) {
