@@ -1,6 +1,6 @@
 # Passation du projet Dose (1er janvier 2027)
 
-Répondre en français, simplement. Le dossier s'appelle encore « Calme », l'ancien nom.
+Répondre en français, simplement.
 
 ## Objectif
 Appli **iPhone seulement** qui ouvre directement le site officiel d'Instagram, avec des limites
@@ -22,13 +22,14 @@ réglables. Gratuite et open source, sans aucun coût pour le développeur ni le
 - `apercu/dose.html` : maquettes (`?vue=reglages`, `?vue=limites`, `?vue=icone` pour refaire le logo).
 
 ## État
-- Filtres testés dans Chrome sur une fausse page, pas sur un vrai fil Instagram connecté.
-- Le code Swift n'a **jamais été compilé** (impossible sur Windows). Rien n'est sur GitHub.
+- Dépôt public : https://github.com/k-evo-dev/dose. Jamais de signature Claude dans les commits.
+- Compile sur GitHub (Mac Intel, car `macos-latest` restait sans machine libre ; GitHub retire les Mac Intel en 2027).
+- Essayée sur un iPhone virtuel : accueil et page de connexion d'Instagram s'affichent.
+- Pas encore essayée sur un vrai iPhone, ni sur un vrai fil Instagram connecté.
 
 ## Prochaines étapes
-1. Publier sur un dépôt GitHub public (demander l'accord avant).
-2. Lancer la fabrication et corriger les erreurs de compilation.
-3. Installer sur l'iPhone avec Sideloadly, puis ajuster les filtres sur un vrai compte.
+1. Installer `Dose.ipa` sur l'iPhone avec Sideloadly.
+2. Ajuster les filtres (pubs, suggestions, Reel unique) sur un vrai compte.
 
 ## Contraintes
 - Pas d'App Store sans 99 € par an. Un logo et un usage si proches d'Instagram y seraient aussi risqués.
