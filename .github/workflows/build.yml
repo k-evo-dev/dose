@@ -58,6 +58,8 @@ jobs:
           xcrun simctl install "$ID" build/Build/Products/Debug-iphonesimulator/Dose.app
           photo() { sleep "$2"; xcrun simctl io "$ID" screenshot "captures/$1.png"; }
           ouverte() { xcrun simctl spawn "$ID" launchctl list | grep org.dose.app; }
+          # Toujours midi pour l'appli, sinon le blocage de nuit cache tout.
+          export SIMCTL_CHILD_TZ=$(printf 'Etc/GMT%+d' $((10#$(date -u +%H) - 12)))
           xcrun simctl launch "$ID" org.dose.app
           photo 1-accueil 60
           ouverte
