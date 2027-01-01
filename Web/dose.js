@@ -99,24 +99,27 @@
 
   // --- Apparence et éléments masqués ---
 
-  // Barre du bas en verre : capsule flottante, translucide, aux couleurs du thème.
+  // Barre du bas, aux mesures de la vraie appli : capsule translucide, pastille derrière le menu actif.
   var GLASS =
     "[data-dose-bar=clear]{background:none!important;border:0!important;box-shadow:none!important;pointer-events:none!important}" +
-    "[data-dose-bar=glass]{pointer-events:auto!important;left:20px!important;right:20px!important;bottom:max(8px,calc(env(safe-area-inset-bottom,0px) - 12px))!important;" +
-      "width:auto!important;height:58px!important;min-height:0!important;padding:0!important;margin:0!important;border:0!important;border-radius:29px!important;overflow:hidden!important;" +
-      "background:linear-gradient(rgba(var(--ig-primary-background),.5),rgba(var(--ig-primary-background),.28))!important;" +
-      "-webkit-backdrop-filter:blur(10px) saturate(190%);backdrop-filter:blur(10px) saturate(190%);" +
-      "box-shadow:inset 0 1.5px 1px -0.5px rgba(255,255,255,.75),inset 0 -1.5px 1px -0.5px rgba(255,255,255,.35)," +
-      "inset 0 0 0 .75px rgba(255,255,255,.3),0 0 0 .5px rgba(0,0,0,.1),0 8px 28px rgba(0,0,0,.2)!important}" +
-    "[data-dose-bar=glass] [data-dose-bar]{pointer-events:auto!important;width:100%!important;height:58px!important;" +
+    "[data-dose-bar=glass]{pointer-events:auto!important;left:22px!important;right:22px!important;" +
+      "bottom:max(12px,calc(env(safe-area-inset-bottom,0px) - 11px))!important;box-sizing:border-box!important;" +
+      "width:auto!important;height:62px!important;min-height:0!important;padding:0!important;margin:0!important;border:0!important;" +
+      "border-radius:31px!important;overflow:hidden!important;background:rgba(var(--ig-primary-background),.78)!important;" +
+      "-webkit-backdrop-filter:blur(18px) saturate(180%);backdrop-filter:blur(18px) saturate(180%);" +
+      "box-shadow:inset 0 0 0 1px rgba(var(--ig-primary-text),.22),0 6px 24px rgba(0,0,0,.18)!important}" +
+    "[data-dose-bar=row]::before{content:'';position:absolute;top:5px;bottom:5px;border-radius:26px;" +
+      "width:calc((100% - 10px)/var(--dose-tabs,4));left:calc(5px + (100% - 10px)/var(--dose-tabs,4)*var(--dose-tab,0));" +
+      "background:rgba(var(--ig-primary-text),.2);transition:left .38s cubic-bezier(.3,1.25,.5,1)}" +
+    "[data-dose-bar=glass] [data-dose-bar]{pointer-events:auto!important;width:100%!important;height:62px!important;" +
       "margin:0!important;padding:0!important}" +
     "[data-dose-bar=row]{display:flex!important;flex-direction:row!important;align-items:stretch!important;" +
-      "box-sizing:border-box!important;padding:0 8px!important}" +
+      "position:relative!important;box-sizing:border-box!important;padding:0 5px!important}" +
     // Chaque case prend la même largeur, avec son icône au milieu.
     "[data-dose-bar=row]>*,[data-dose-bar=row] [data-dose-wrap]{display:flex!important;flex:1 1 0!important;" +
       "flex-direction:row!important;align-items:center!important;justify-content:center!important;align-self:stretch!important;" +
       "min-width:0!important;width:auto!important;height:auto!important;margin:0!important;padding:0!important;" +
-      "top:auto!important;bottom:auto!important;transform:none!important}" +
+      "position:relative!important;top:auto!important;bottom:auto!important;transform:none!important}" +
     "[data-dose-cell=create]>:not([data-dose-search]),[data-dose-bar=row]>[data-dose-cell=explore]," +
       "[data-dose-bar=row]>[data-dose-cell=empty]{display:none!important}" +
     "[data-dose-photo]{margin:0!important;padding:0!important}" +
@@ -125,14 +128,29 @@
     "[data-dose-search]{display:flex;flex:1;align-self:stretch;align-items:center;justify-content:center;min-height:44px;" +
       "color:rgb(var(--ig-primary-text))!important;-webkit-tap-highlight-color:transparent}";
 
+  // Passage d'un menu à l'autre : la page glisse dans le sens du menu touché, la barre ne bouge pas.
+  var MOVE =
+    "[data-dose-move] [data-dose-bar=glass]{view-transition-name:dose-bar}" +
+    "::view-transition-group(dose-bar){border-radius:31px;overflow:hidden;" +
+      "-webkit-backdrop-filter:blur(18px) saturate(180%);backdrop-filter:blur(18px) saturate(180%)}" +
+    "::view-transition-old(dose-bar){display:none}::view-transition-new(dose-bar){animation:none}" +
+    "::view-transition-old(root),::view-transition-new(root){animation-duration:.36s;" +
+      "animation-timing-function:cubic-bezier(.25,.9,.3,1);animation-fill-mode:both;mix-blend-mode:normal}" +
+    "::view-transition-old(root){animation-name:dose-out}::view-transition-new(root){animation-name:dose-in}" +
+    "@keyframes dose-out{to{transform:translateX(calc(var(--dose-way,1) * -100%))}}" +
+    "@keyframes dose-in{from{transform:translateX(calc(var(--dose-way,1) * 100%))}}" +
+    "@media (prefers-reduced-motion:reduce){::view-transition-old(root),::view-transition-new(root){" +
+      "animation-duration:.01s}[data-dose-bar=row]::before{transition:none}}";
+
   var style = document.createElement("style");
   function paint() {
     var css = "[data-dose-hide]{height:0!important;min-height:0!important;margin:0!important;padding:0!important;" +
       "border:0!important;overflow:hidden!important;visibility:hidden!important}";
-    css += GLASS;
+    css += GLASS + MOVE;
     css += "[data-dose-stop]{display:none!important}[data-dose-end]::after{content:'Tu as tout vu. Tire vers le bas pour actualiser.';" +
       "display:block;padding:48px 32px 140px;text-align:center;font-size:15px;line-height:1.4;color:rgb(var(--ig-secondary-text))}";
     if (config.reels !== "all") css += "a[href='/reels/'],[data-dose-bar=row]>[data-dose-cell=reels]{display:none!important}";
+    css += "article,video{touch-action:manipulation}"; // pas de zoom au double appui
     if (config.grey) css += "img,video{filter:grayscale(1)!important}";
     if (!config.videosLeft) css += "video:not([data-dose-ok]){filter:blur(24px)!important}";
     style.textContent = css;
@@ -237,8 +255,9 @@
         if (!w.closest("[data-dose-search]")) w.setAttribute(inside ? "data-dose-photo" : "data-dose-wrap", "");
       }
     });
-    var tab = row.querySelector("[data-dose-search] svg");
-    if (tab) tab.setAttribute("stroke-width", /^\/explore\//.test(location.pathname) ? "3" : "2");
+    showTab(cells, cells[currentTab(cells)]);
+    var search = row.querySelector("[data-dose-search] svg");
+    if (search) search.setAttribute("stroke-width", /^\/explore\//.test(location.pathname) ? "3" : "2");
   }
 
   // L'onglet Recherche qui prend la place du « + ».
@@ -329,6 +348,80 @@
     document.addEventListener(name, playing, true); // ces évènements ne remontent pas : capture
   });
 
+  // --- Deux appuis rapides sur une vidéo ou une photo : « J'aime » ---
+
+  var LIKE = ["j'aime", "like"], LIKED = ["je n'aime plus", "unlike"];
+  function label(svg) {
+    var title = svg.querySelector("title");
+    return clean(svg.getAttribute("aria-label") || title && title.textContent).replace(/\u2019/g, "'");
+  }
+  // La grande photo ou vidéo sous le doigt, ou null.
+  function mediaAt(e) {
+    var path = location.pathname;
+    if (/^\/(stories|explore)\//.test(path)) return null;
+    var post = e.target.closest("article");
+    if (!post && !reelId(path) && !/^\/([\w.]+\/)?p\//.test(path) && !reelOverChat(e.target)) return null;
+    var button = e.target.closest("button,[role=button],a");
+    if (button && button.getBoundingClientRect().width < innerWidth * 0.5) return null; // son, flèches, compte…
+    return [].find.call((post || document).querySelectorAll("video,img"), function (m) {
+      var box = m.getBoundingClientRect();
+      return box.width >= innerWidth * 0.5 && box.height >= 150 && e.clientX >= box.left && e.clientX <= box.right &&
+        e.clientY >= box.top && e.clientY <= box.bottom;
+    }) || null;
+  }
+  function like(media) {
+    for (var n = media.parentElement; n && n !== document.body; n = n.parentElement) {
+      var hearts = [].filter.call(n.querySelectorAll("svg"), function (svg) {
+        // Les petits cœurs sont ceux des commentaires.
+        return svg.getBoundingClientRect().width >= 20 && LIKE.concat(LIKED).indexOf(label(svg)) >= 0;
+      });
+      if (!hearts.length) continue;
+      if (LIKE.indexOf(label(hearts[0])) >= 0) { // déjà aimée : on ne retire rien
+        var button = hearts[0].closest("button,[role=button]") || hearts[0].parentElement;
+        button.click();
+      }
+      return true;
+    }
+    return false;
+  }
+  function heart(x, y) {
+    var box = document.createElement("div");
+    box.style.cssText = "position:fixed;z-index:2147483647;pointer-events:none;width:96px;height:96px;left:" + (x - 48) + "px;top:" + (y - 48) + "px";
+    box.innerHTML = "<svg viewBox='0 0 48 48' width='96' height='96'><defs><linearGradient id='dose-heart' x1='0' y1='1' x2='1' y2='0'>" +
+      "<stop offset='0' stop-color='#ffb02e'/><stop offset='.45' stop-color='#ff2d6f'/><stop offset='1' stop-color='#c52bdc'/></linearGradient></defs>" +
+      "<path fill='url(#dose-heart)' d='M34.6 3.1c-4.5 0-7.9 1.8-10.6 5.6-2.7-3.7-6.1-5.5-10.6-5.5C6 3.1 0 9.6 0 17.6c0 7.3 5.4 12 10.6 16.5.6.5 1.3 1.1 1.9 1.7l2.3 2c4.4 3.9 6.6 5.9 7.6 6.5.5.3 1.1.5 1.6.5s1.1-.2 1.6-.5c1-.6 2.8-2.2 7.8-6.8l2-1.8c.7-.6 1.3-1.2 2-1.7C42.7 29.6 48 25 48 17.6c0-8-6-14.5-13.4-14.5z'/></svg>";
+    document.documentElement.appendChild(box);
+    var tilt = "rotate(" + (Math.random() * 30 - 15) + "deg)";
+    box.animate([
+      { transform: tilt + " scale(0)", opacity: 1 },
+      { transform: tilt + " scale(1.2)", opacity: 1, offset: 0.18 },
+      { transform: tilt + " scale(1)", opacity: 1, offset: 0.3 },
+      { transform: tilt + " scale(1)", opacity: 1, offset: 0.65 },
+      { transform: "translateY(-90px) " + tilt + " scale(.9)", opacity: 0 }
+    ], { duration: 900, easing: "ease-out" }).onfinish = function () { box.remove(); };
+  }
+
+  var tap = null; // premier appui, gardé un court instant au cas où un deuxième suit
+  document.addEventListener("click", function (e) {
+    if (!e.isTrusted || config.paused || !e.target.closest) return;
+    var media = mediaAt(e);
+    if (!media) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (tap && Math.hypot(tap.x - e.clientX, tap.y - e.clientY) < 60) {
+      clearTimeout(tap.timer);
+      tap = null;
+      if (like(media)) heart(e.clientX, e.clientY);
+      return;
+    }
+    if (tap) clearTimeout(tap.timer);
+    var target = e.target, x = e.clientX, y = e.clientY;
+    tap = { x: x, y: y, timer: setTimeout(function () {
+      tap = null; // un seul appui : on le rend au site
+      target.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, view: window, detail: 1, clientX: x, clientY: y }));
+    }, 280) };
+  }, true);
+
   // --- Un seul Reel : pas de passage au suivant ---
 
   function commentsUnder(node) {
@@ -368,13 +461,72 @@
       if (changes === before && location.pathname === path) location.reload();
     }, 1500);
   }
+  function searchPath() { return config.suggestions ? "/explore/search/" : "/explore/"; }
+
+  // Le numéro du menu où l'on se trouve, ou -1.
+  function currentTab(cells) {
+    return cells.findIndex(function (cell) {
+      var link = cell.querySelector(cell.getAttribute("data-dose-cell") === "create" ? "[data-dose-search]" : "a[href]");
+      if (!link) return false;
+      var first = function (path) { return path.replace(/^\/u\//, "/").split("/")[1]; };
+      var root = first(link.pathname), here = first(location.pathname);
+      return root === here && (root || location.pathname === "/");
+    });
+  }
+
+  // Place la pastille. Sur une page sans menu (une publication…), elle reste où elle était.
+  var tab = 0;
+  function showTab(cells, cell) {
+    var shown = cells.filter(function (c) { return c.offsetWidth > 0; });
+    var place = shown.indexOf(cell);
+    if (place >= 0) {
+      tab = cells.indexOf(cell);
+      document.documentElement.style.setProperty("--dose-tab", place);
+    }
+    document.documentElement.style.setProperty("--dose-tabs", shown.length || 4);
+  }
+
+  var passing = false; // la touche que l'on renvoie nous-mêmes au site
   document.addEventListener("click", function (e) {
-    var link = e.target.closest && e.target.closest("[data-dose-search],[data-dose-bar=row] a[href='/explore/']");
-    if (!link) return;
+    var cell = e.target.closest && e.target.closest("[data-dose-bar=row]>*");
+    var link = cell && e.target.closest("a[href]");
+    if (!link || passing) return;
+    var search = link.matches("[data-dose-search],[href='/explore/']");
+    var cells = [].slice.call(cell.parentElement.children);
+    var from = currentTab(cells), to = cells.indexOf(cell);
+    if (from === to && !search) return; // déjà dans ce menu : le site remonte en haut
+
     e.preventDefault();
     e.stopPropagation();
-    var target = config.suggestions ? "/explore/search/" : "/explore/";
-    if (location.pathname !== target) go(target);
+    var start = location.pathname, before = changes, old = tab;
+    showTab(cells, cell);
+    if (search && start === searchPath()) return;
+    var open = function () {
+      if (search) return go(searchPath());
+      passing = true;
+      try { link.click(); } finally { passing = false; }
+    };
+    if (!document.startViewTransition || document.hidden) return open();
+
+    var root = document.documentElement;
+    root.style.setProperty("--dose-way", to >= (from < 0 ? old : from) ? 1 : -1);
+    root.setAttribute("data-dose-move", "");
+    var move = document.startViewTransition(function () {
+      open();
+      // Attend la nouvelle page, mais jamais longtemps.
+      return new Promise(function (done) {
+        var tries = 0;
+        var wait = setInterval(function () {
+          if (++tries < 20 && (location.pathname === start || changes === before)) return;
+          clearInterval(wait);
+          setTimeout(done, 30);
+        }, 16);
+      });
+    });
+    move.ready.catch(function () { /* transition passée : la page change quand même */ });
+    move.updateCallbackDone.catch(function () {});
+    var end = function () { root.removeAttribute("data-dose-move"); };
+    move.finished.then(end, end);
   }, true);
 
   function check() {
