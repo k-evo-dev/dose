@@ -111,6 +111,9 @@
     "[data-dose-bar=row]::before{content:'';position:absolute;top:5px;bottom:5px;border-radius:26px;" +
       "width:calc((100% - 10px)/var(--dose-tabs,4));left:calc(5px + (100% - 10px)/var(--dose-tabs,4)*var(--dose-tab,0));" +
       "background:rgba(var(--ig-primary-text),.2);transition:left .38s cubic-bezier(.3,1.25,.5,1)}" +
+    // Instagram ajoute ici un trait et un cache opaque pour le bas de l'iPhone.
+    "[data-dose-bar=glass]::before,[data-dose-bar=glass]::after,[data-dose-bar=clear]::before,[data-dose-bar=clear]::after{" +
+      "content:none!important}" +
     "[data-dose-bar=glass] [data-dose-bar]{pointer-events:auto!important;width:100%!important;height:62px!important;" +
       "margin:0!important;padding:0!important}" +
     "[data-dose-bar=row]{display:flex!important;flex-direction:row!important;align-items:stretch!important;" +

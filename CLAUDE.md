@@ -30,6 +30,7 @@ réglables. Gratuite et open source, sans aucun coût pour le développeur ni le
 - Fil : après 10 publications masquées à la suite, `endFeed` arrête le chargement, sinon Instagram charge sans fin.
 - Changer de page avec `go()` (pushState + popstate), jamais avec un rechargement, trop lent.
 - Modèle visuel : la vraie appli Instagram, sans les Reels (barre en capsule, pastille du menu actif, pages qui glissent, double appui pour aimer).
+- Dans Chrome, simuler le bas de l'iPhone (`Emulation.setSafeAreaInsetsOverride`, 34 px) : le site y ajoute des éléments invisibles sinon.
 - Barre du bas : toujours vérifier que les icônes reçoivent la touche (`elementFromPoint`), pas seulement le rendu.
 
 ## Prochaines étapes
