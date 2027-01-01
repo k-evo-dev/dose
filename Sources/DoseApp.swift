@@ -50,7 +50,11 @@ struct MainView: View {
                   paused: gate == .night || gate == .time || settings || !store.welcomed)
     }
 
+    /// Les stories prennent tout l'écran, sans la barre du haut.
+    private var story: Bool { browser.inStory && gate == nil && !browser.failed }
+
     private var background: Color {
+        if story { return .black }
         switch store.options.look {
         case .light: return .white
         case .dark: return Color(hex: "#0C1014")
@@ -64,7 +68,7 @@ struct MainView: View {
 
     var body: some View {
         content
-            .preferredColorScheme(!store.welcomed || dark ? .dark : .light)
+            .preferredColorScheme(!store.welcomed || dark || story ? .dark : .light)
             .onAppear(perform: start)
             .onChange(of: config) { browser.apply($0) }
             .onReceive(clock) { _ in tick() }
@@ -75,7 +79,7 @@ struct MainView: View {
     @ViewBuilder private var content: some View {
         if store.welcomed {
             VStack(spacing: 0) {
-                TopBar(background: background) { settings = true }
+                if !story { TopBar(background: background) { settings = true } }
                 ZStack(alignment: .top) {
                     WebContainer(browser: browser, dark: dark)
                         .accessibilityHidden(gate != nil || browser.failed)

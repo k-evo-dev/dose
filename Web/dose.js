@@ -98,22 +98,31 @@
   var GLASS =
     "[data-dose-bar=clear]{background:none!important;border:0!important;box-shadow:none!important;pointer-events:none!important}" +
     "[data-dose-bar=glass]{pointer-events:auto!important;left:20px!important;right:20px!important;bottom:max(8px,calc(env(safe-area-inset-bottom,0px) - 12px))!important;" +
-      "width:auto!important;height:58px!important;border:0!important;border-radius:29px!important;overflow:hidden!important;" +
+      "width:auto!important;height:58px!important;min-height:0!important;padding:0!important;margin:0!important;border:0!important;border-radius:29px!important;overflow:hidden!important;" +
       "background:linear-gradient(rgba(var(--ig-primary-background),.5),rgba(var(--ig-primary-background),.28))!important;" +
       "-webkit-backdrop-filter:blur(10px) saturate(190%);backdrop-filter:blur(10px) saturate(190%);" +
       "box-shadow:inset 0 1.5px 1px -0.5px rgba(255,255,255,.75),inset 0 -1.5px 1px -0.5px rgba(255,255,255,.35)," +
       "inset 0 0 0 .75px rgba(255,255,255,.3),0 0 0 .5px rgba(0,0,0,.1),0 8px 28px rgba(0,0,0,.2)!important}" +
-    "[data-dose-bar=row]{height:58px!important;padding:0 8px!important;justify-content:space-around!important}" +
-    "[data-dose-cell=create]>:not([data-dose-search]),[data-dose-cell=explore]{display:none!important}" +
+    "[data-dose-bar=glass] [data-dose-bar]{pointer-events:auto!important;width:100%!important;height:58px!important;" +
+      "margin:0!important;padding:0!important}" +
+    "[data-dose-bar=row]{display:flex!important;flex-direction:row!important;align-items:stretch!important;" +
+      "box-sizing:border-box!important;padding:0 8px!important}" +
+    // Chaque case prend la même largeur, avec son icône au milieu.
+    "[data-dose-bar=row]>*,[data-dose-bar=row] [data-dose-wrap]{display:flex!important;flex:1 1 0!important;" +
+      "flex-direction:row!important;align-items:center!important;justify-content:center!important;align-self:stretch!important;" +
+      "min-width:0!important;width:auto!important;height:auto!important;margin:0!important;padding:0!important;" +
+      "top:auto!important;bottom:auto!important;transform:none!important}" +
+    "[data-dose-cell=create]>:not([data-dose-search]),[data-dose-bar=row]>[data-dose-cell=explore]," +
+      "[data-dose-bar=row]>[data-dose-cell=empty]{display:none!important}" +
     "[data-dose-search]{display:flex;flex:1;align-self:stretch;align-items:center;justify-content:center;min-height:44px;" +
-      "color:rgb(var(--ig-primary-text));-webkit-tap-highlight-color:transparent}";
+      "color:rgb(var(--ig-primary-text))!important;-webkit-tap-highlight-color:transparent}";
 
   var style = document.createElement("style");
   function paint() {
     var css = "[data-dose-hide]{height:0!important;min-height:0!important;margin:0!important;padding:0!important;" +
       "border:0!important;overflow:hidden!important;visibility:hidden!important}";
-    if (config.reels !== "all") css += "a[href='/reels/'],[data-dose-cell=reels]{display:none!important}";
     css += GLASS;
+    if (config.reels !== "all") css += "a[href='/reels/'],[data-dose-bar=row]>[data-dose-cell=reels]{display:none!important}";
     if (config.grey) css += "img,video{filter:grayscale(1)!important}";
     if (!config.videosLeft) css += "video:not([data-dose-ok]){filter:blur(24px)!important}";
     style.textContent = css;
@@ -176,12 +185,20 @@
     }));
     cells.forEach(function (cell, i) {
       var role = i === plus ? "create" : cell.querySelector("a[href='/reels/']") ? "reels" :
-        plus >= 0 && cell.querySelector("a[href='/explore/']") ? "explore" : null;
+        plus >= 0 && cell.querySelector("a[href='/explore/']") ? "explore" :
+        cell.querySelector("svg,img,canvas,a,button,[role=button]") ? null : "empty";
       var search = cell.querySelector("[data-dose-search]");
       if (role !== "create" && search) search.remove();
       if (role === "create" && !search) cell.appendChild(searchTab());
       if (!role) cell.removeAttribute("data-dose-cell");
       else if (cell.getAttribute("data-dose-cell") !== role) cell.setAttribute("data-dose-cell", role);
+      // De la case jusqu'à l'icône, tout est centré : les icônes s'alignent et toute la case se touche.
+      var icon = cell.querySelector("svg,img");
+      for (var w = icon && icon.parentElement; w && w !== cell; w = w.parentElement) {
+        var box = w.getBoundingClientRect();
+        var small = w.childElementCount > 1 && !w.matches("a,button,[role=button]") && box.width <= 40; // photo, pastille
+        if (!small && !w.closest("[data-dose-search]")) w.setAttribute("data-dose-wrap", "");
+      }
     });
     var tab = row.querySelector("[data-dose-search] svg");
     if (tab) tab.setAttribute("stroke-width", /^\/explore\//.test(location.pathname) ? "3" : "2");

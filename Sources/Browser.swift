@@ -62,6 +62,7 @@ final class Browser: NSObject, ObservableObject {
 
     /// Messages, et pages de connexion : jamais bloqués quand l'option est active.
     var inMessages: Bool { path.hasPrefix("/direct") || path.hasPrefix("/u/direct") }
+    var inStory: Bool { path.hasPrefix("/stories/") }
     var signingIn: Bool {
         ["/accounts/login", "/accounts/emailsignup", "/accounts/password", "/accounts/onetap",
          "/challenge", "/auth_platform"].contains { path.hasPrefix($0) }

@@ -26,7 +26,8 @@ réglables. Gratuite et open source, sans aucun coût pour le développeur ni le
 - Chaque envoi sur `main` fabrique l'appli, l'ouvre sur un iPhone virtuel, puis la publie dans Releases. `[skip ci]` pour l'éviter.
 - Compile sur GitHub (Mac Intel, car `macos-latest` restait sans machine libre ; GitHub retire les Mac Intel en 2027).
 - Essayée sur un iPhone virtuel : accueil et page de connexion d'Instagram s'affichent.
-- Pas encore essayée sur un vrai iPhone, ni sur un vrai fil Instagram connecté.
+- Installée sur l'iPhone de l'utilisateur, compte connecté (1er janvier 2027). Filtres du fil pas encore confirmés.
+- Barre du bas : toujours vérifier que les icônes reçoivent la touche (`elementFromPoint`), pas seulement le rendu.
 
 ## Prochaines étapes
 1. Installer `Dose.ipa` sur l'iPhone avec Sideloadly.
