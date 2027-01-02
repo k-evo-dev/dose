@@ -36,4 +36,13 @@ assert.equal(d.createCell(bar(cell([], ["nouvelle publication"]))), 2);
 assert.equal(d.createCell(bar(cell(["/create/select/"]))), 2);
 assert.equal(d.createCell(bar(cell(["#"], ["neuer beitrag"]))), 2);
 assert.equal(d.createCell(bar(cell(["/explore/"], ["rechercher"]))), -1);
+const rep = (w, h, rate, codecs = "avc1") =>
+  `<Representation id="${w}-${codecs}" bandwidth="${rate}" codecs="${codecs}" mimeType="video/mp4" width="${w}" height="${h}"><BaseURL>u</BaseURL></Representation>`;
+const mpd = (...reps) => ({ a: [{ video_dash_manifest: `<MPD><AdaptationSet>${reps.join("")}</AdaptationSet></MPD>` }] });
+const kept = (data) => d.sharpen(data, (q) => !q.type.includes("av01")).a[0].video_dash_manifest.match(/id="[^"]+/g).map((x) => x.slice(4));
+assert.deepEqual(kept(mpd(rep(360, 640, 1), rep(1080, 1920, 5), rep(1080, 1920, 9, "av01"), rep(720, 1280, 3))), ["1080-avc1"]);
+assert.deepEqual(kept(mpd(rep(2160, 3840, 9), rep(1440, 2560, 7), rep(720, 1280, 3))), ["1440-avc1"]);
+assert.equal(kept(mpd(rep(360, 640, 1, "av01"), rep(720, 1280, 3, "av01"))).length, 2);
+assert.deepEqual(d.sharpen({ video_versions: [{ width: 480, height: 854, url: "b" }, { width: 720, height: 1280, url: "a" }] }, () => true),
+  { video_versions: [{ width: 720, height: 1280, url: "a" }] });
 console.log("Filtres : tous les tests passent.");

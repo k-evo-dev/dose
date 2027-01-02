@@ -73,12 +73,67 @@
     };
   }
 
+  // --- Qualité des vidéos ---
+
+  // Le site reçoit la liste des qualités de chaque vidéo et en choisit souvent une basse.
+  // On ne lui laisse que la meilleure, jusqu'à 1440p. `playable` : l'iPhone sait-il lire ce format ?
+  function best(list, playable) {
+    var good = list.filter(function (q) { return q.w && q.h && Math.min(q.w, q.h) <= 1440 && playable(q); });
+    return good.sort(function (a, b) { return b.w * b.h - a.w * a.h || b.rate - a.rate; })[0] || null;
+  }
+  function bestManifest(xml, playable) {
+    return xml.replace(/<AdaptationSet\b[\s\S]*?<\/AdaptationSet>/g, function (set) {
+      var all = set.match(/<Representation\b[\s\S]*?<\/Representation>/g) || [];
+      var read = function (text, name) { return (new RegExp("\\s" + name + "=\"([^\"]*)\"").exec(text) || ["", ""])[1]; };
+      var top = best(all.map(function (r) {
+        var tag = r.slice(0, r.indexOf(">"));
+        return { text: r, w: +read(tag, "width"), h: +read(tag, "height"), rate: +read(tag, "bandwidth"),
+          type: read(tag, "mimeType") + '; codecs="' + read(tag, "codecs") + '"' };
+      }), playable);
+      return top ? all.reduce(function (left, r) { return r === top.text ? left : left.replace(r, function () { return ""; }); }, set) : set;
+    });
+  }
+  function bestVersions(list) {
+    var top = best(list.map(function (v) { return { v: v, w: v && v.width, h: v && v.height, rate: v && v.bandwidth || 0 }; }),
+      function () { return true; });
+    return top ? [top.v] : list;
+  }
+  function sharpen(data, playable) {
+    if (!data || typeof data !== "object") return data;
+    Object.keys(data).forEach(function (key) {
+      var value = data[key];
+      if (typeof value === "string") {
+        if (value.indexOf("<MPD") >= 0) data[key] = bestManifest(value, playable);
+      } else if (key === "video_versions" && Array.isArray(value)) data[key] = bestVersions(value);
+      else sharpen(value, playable);
+    });
+    return data;
+  }
+
   if (typeof module !== "undefined") {
-    module.exports = { redirect: redirect, reason: reason, palette: palette, reelId: reelId, clean: clean, createCell: createCell };
+    module.exports = { redirect: redirect, reason: reason, palette: palette, reelId: reelId, clean: clean, createCell: createCell,
+      sharpen: sharpen };
     return;
   }
   if (!/(^|\.)instagram\.com$/.test(location.hostname)) return;
   if (window.__dose) return;
+
+  var canPlay = function (q) {
+    var source = window.ManagedMediaSource || window.MediaSource;
+    return !source || source.isTypeSupported(q.type);
+  };
+  var parse = JSON.parse, readJson = Response.prototype.json;
+  JSON.parse = function (text) {
+    var data = parse.apply(this, arguments);
+    try { if (typeof text === "string" && /MPD|video_versions/.test(text)) sharpen(data, canPlay); } catch (e) { /* laissé tel quel */ }
+    return data;
+  };
+  Response.prototype.json = function () {
+    return readJson.call(this).then(function (data) {
+      try { sharpen(data, canPlay); } catch (e) { /* laissé tel quel */ }
+      return data;
+    });
+  };
 
   var config = window.__doseConfig ||
     { reels: "single", ads: true, suggestions: true, grey: false, color: null, videosLeft: true, paused: false };
@@ -105,7 +160,7 @@
     "[data-dose-old]{opacity:0!important;visibility:hidden!important;pointer-events:none!important}" +
     "[data-dose-old] *{visibility:hidden!important;pointer-events:none!important}" +
     "[data-dose-nav]{position:fixed;left:22px;right:22px;bottom:max(12px,calc(env(safe-area-inset-bottom,0px) - 11px));" +
-      "height:62px;box-sizing:border-box;padding:0 5px;display:flex;border-radius:31px;overflow:hidden;" +
+      "height:64px;box-sizing:border-box;padding:0 5px;display:flex;border-radius:32px;overflow:hidden;" +
       "background:rgba(var(--ig-primary-background),.4);color:rgb(var(--ig-primary-text));" +
       "-webkit-backdrop-filter:blur(16px) saturate(190%);backdrop-filter:blur(16px) saturate(190%);" +
       "box-shadow:inset 0 0 0 1px rgba(var(--ig-primary-text),.16),inset 0 1px 1px rgba(255,255,255,.35),0 6px 24px rgba(0,0,0,.16)}" +
@@ -115,9 +170,9 @@
       "background:rgba(var(--ig-primary-text),.16);transition:left .38s cubic-bezier(.3,1.25,.5,1)}" +
     "[data-dose-tab]{position:relative;flex:1 1 0;min-width:0;display:flex;align-items:center;justify-content:center;" +
       "color:inherit!important;text-decoration:none;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none}" +
-    "[data-dose-tab] svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}" +
-    "[data-dose-tab][aria-current] svg{stroke-width:2.6}" +
-    "[data-dose-tab=home][aria-current] svg,[data-dose-tab=direct][aria-current] svg{fill:currentColor}" +
+    "[data-dose-tab] svg{width:26px;height:26px}" +
+    "[data-dose-own]{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}" +
+    "[data-dose-tab][aria-current] [data-dose-own]{stroke-width:3}" +
     "[data-dose-tab] img{width:27px;height:27px;border-radius:50%;object-fit:cover}" +
     "[data-dose-tab][aria-current] img{box-shadow:0 0 0 2px currentColor}" +
     "[data-dose-tab] b{position:absolute;top:9px;left:calc(50% + 4px);min-width:17px;height:17px;box-sizing:border-box;padding:0 4px;" +
@@ -145,6 +200,9 @@
     if (config.reels !== "all") css += "a[href='/reels/']{display:none!important}";
     css += "article,video{touch-action:manipulation}"; // pas de zoom au double appui
     css += "video[data-dose-fill]{object-fit:cover!important}";
+    css += "[data-dose-typing]{position:relative;overflow:hidden;border-radius:18px}[data-dose-typing]::after{content:'';" +
+      "position:absolute;inset:0;pointer-events:none;background:linear-gradient(100deg,transparent 20%,rgba(0,0,0,.5) 50%,transparent 80%);" +
+      "transform:translateX(-100%);animation:dose-wave 1.5s ease-in-out infinite}@keyframes dose-wave{to{transform:translateX(100%)}}";
     if (config.grey) css += "img,video{filter:grayscale(1)!important}";
     if (!config.videosLeft) css += "video:not([data-dose-ok]){filter:blur(24px)!important}";
     style.textContent = css;
@@ -208,7 +266,7 @@
     home: "<path d='M3 10.2 12 2.8l9 7.4V20a1.2 1.2 0 0 1-1.2 1.2H15v-6a3 3 0 0 0-6 0v6H4.2A1.2 1.2 0 0 1 3 20z'/>",
     reels: "<rect x='2.5' y='2.5' width='19' height='19' rx='5.5'/><path d='M10 8.600v6.800l5.6-3.400z' fill='currentColor'/>",
     direct: "<path d='M21.3 3.3H2.9l6.3 7.1 2.5 10.3zM9.2 10.4l6.3-3.6' />",
-    search: "<circle cx='10.5' cy='10.5' r='8'/><path d='M16.4 16.4 22 22'/>",
+    search: "<circle cx='10.5' cy='10.5' r='8.5'/><path d='M16.6 16.6 22 22'/>",
     profile: "<circle cx='12' cy='12' r='9.8'/><circle cx='12' cy='9.7' r='3.4'/><path d='M5.9 19.300c1.1-2.7 3.4-4 6.1-4s5 1.3 6.1 4'/>"
   };
   var NAMES = { home: "Accueil", reels: "Reels", direct: "Messages", search: "Rechercher", profile: "Profil" };
@@ -224,7 +282,35 @@
     if (html) node.innerHTML = html;
     return node;
   }
-  function svg(shape) { return "<svg viewBox='0 0 24 24' aria-hidden='true'>" + shape + "</svg>"; }
+  function svg(shape) { return "<svg data-dose-own viewBox='0 0 24 24' aria-hidden='true'>" + shape + "</svg>"; }
+
+  // Les icônes de la barre sont celles du site, recopiées quand on les voit : au repos, et menu ouvert (« + »).
+  var icons = {}, movedAt = Date.now(), settled = false;
+  try { icons = parse(localStorage.getItem("dose-icons")) || {}; } catch (e) { /* stockage refusé */ }
+  function learn(name, link) {
+    var shape = link.querySelector("svg");
+    if (!shape || Date.now() - movedAt < 1000) return; // le site n'a pas fini de changer de menu
+    shape = shape.cloneNode(true);
+    ["class", "style", "role", "aria-label"].forEach(function (a) { shape.removeAttribute(a); });
+    shape.querySelectorAll("title").forEach(function (t) { t.remove(); });
+    shape.setAttribute("aria-hidden", "true");
+    var key = name + (currentTab() === name ? "+" : "");
+    if (icons[key] === shape.outerHTML) return;
+    icons[key] = shape.outerHTML;
+    try { localStorage.setItem("dose-icons", JSON.stringify(icons)); } catch (e) { /* stockage refusé */ }
+  }
+  function drawIcons() {
+    [].forEach.call(nav.children, function (a) {
+      if (a.querySelector("img")) return;
+      var name = a.getAttribute("data-dose-tab"), on = a.hasAttribute("aria-current");
+      var shape = icons[on ? name + "+" : name] || icons[name] || icons[name + "+"] || svg(ICONS[name]);
+      if (a.doseIcon === shape) return;
+      a.doseIcon = shape;
+      var old = a.querySelector("svg");
+      if (old) old.remove();
+      a.insertAdjacentHTML("afterbegin", shape);
+    });
+  }
 
   function pseudo(path) {
     var m = /^\/([\w.]+)\/$/.exec(path || "");
@@ -255,12 +341,16 @@
       oldRow.querySelectorAll("a[href]").forEach(function (a) {
         var path = a.getAttribute("href");
         var name = pseudo(path);
+        if (path === "/") learn("home", a);
+        else if (path === "/reels/") learn("reels", a);
         if (/^\/(u\/)?direct\//.test(path)) {
+          learn("direct", a);
           hrefs.direct = path;
           unread = (a.textContent.match(/\d+\+?/) || [""])[0];
         } else if (name || path === "/u/profile/") {
           hrefs.profile = path;
           photo = a.querySelector("img");
+          if (!photo) learn("profile", a);
           if (name && name !== me) {
             me = name;
             try { localStorage.setItem("dose-me", me); } catch (e) { /* stockage refusé */ }
@@ -278,7 +368,7 @@
       nav.setAttribute("data-dose-nav", tabs.join());
       nav.textContent = "";
       tabs.forEach(function (name) {
-        nav.appendChild(make("a", { "data-dose-tab": name, "aria-label": NAMES[name] }, svg(ICONS[name])));
+        nav.appendChild(make("a", { "data-dose-tab": name, "aria-label": NAMES[name] }));
       });
       document.documentElement.style.setProperty("--dose-tabs", tabs.length);
     }
@@ -298,6 +388,7 @@
       if (unread) { badge = make("b"); badge.textContent = unread; direct.appendChild(badge); }
     }
     showTab(currentTab());
+    drawIcons();
     showNav();
   }
 
@@ -305,7 +396,7 @@
   function showNav() {
     var path = location.pathname;
     var inbox = /^\/(u\/)?direct\/(inbox\/?)?$/.test(path);
-    var hide = /^\/(stories|accounts|challenge|auth_platform|create)\//.test(path) || /^\/(u\/)?direct\/t\//.test(path) ||
+    var hide = keyboard || /^\/(stories|accounts|challenge|auth_platform|create)\//.test(path) || /^\/(u\/)?direct\/t\//.test(path) ||
       !inbox && !(oldRow && oldRow.isConnected) && Date.now() - lastBar > 600;
     if (nav.hidden !== hide) nav.hidden = hide;
     document.documentElement.toggleAttribute("data-dose-inbox", inbox);
@@ -313,6 +404,7 @@
     var level = fixed && parseInt(getComputedStyle(fixed).zIndex, 10);
     if (level) nav.style.zIndex = level; else if (!nav.style.zIndex) nav.style.zIndex = 2;
   }
+  var keyboard = false; // l'appli nous dit quand le clavier est ouvert
   function inBar(link) {
     for (var n = link.parentElement, i = 0; n && i < 5; n = n.parentElement, i++) {
       if (n.childElementCount < 3) continue;
@@ -381,6 +473,35 @@
   ["play", "playing", "timeupdate"].forEach(function (name) {
     document.addEventListener(name, playing, true); // ces évènements ne remontent pas : capture
   });
+
+  // --- Stories : passage d'une personne à l'autre trois fois plus rapide ---
+
+  ["transitionrun", "animationstart"].forEach(function (name) {
+    document.addEventListener(name, function (e) {
+      var node = e.target;
+      if (!/^\/stories\//.test(location.pathname) || !node.getAnimations) return;
+      var box = node.getBoundingClientRect();
+      if (box.width < innerWidth * 0.5 || box.height < 150) return; // la barre de progression garde sa vitesse
+      node.getAnimations().forEach(function (a) { a.playbackRate = 3; });
+    }, true);
+  });
+
+  // --- « En train d'écrire » : une vague plus foncée traverse la bulle ---
+
+  // Instagram n'envoie pas le texte avant son envoi, seulement le fait que quelqu'un écrit.
+  var TYPING = /^(.{1,40} )?(est )?(en train d'écrire|is typing|typing)( ?(…|\.\.\.))?$/;
+  function typing() {
+    var chat = /^\/(u\/)?direct\/t\//.test(location.pathname);
+    var found = chat ? [].filter.call(document.querySelectorAll("main [aria-label],main span,main div"), function (n) {
+      var name = n.getAttribute("aria-label");
+      if (!name && (n.childElementCount || !/(…|\.\.\.)$/.test(n.textContent))) return false;
+      return TYPING.test(clean(name || n.textContent).replace(/\u2019/g, "'"));
+    }) : [];
+    document.querySelectorAll("[data-dose-typing]").forEach(function (n) {
+      if (found.indexOf(n) < 0) n.removeAttribute("data-dose-typing");
+    });
+    found.forEach(function (n) { if (!n.hasAttribute("data-dose-typing")) n.setAttribute("data-dose-typing", ""); });
+  }
 
   // --- Vidéos plein cadre : pas de bandes sur les côtés ---
 
@@ -452,7 +573,9 @@
     if (small ? y > from : y < from) return marks.set(node, y); // même sens : on avance le repère
     if (Math.abs(y - from) > 30) { marks.set(node, y); shrink(y > from); }
   }, { capture: true, passive: true });
+  function mine() { return document.documentElement.hasAttribute("data-dose-mine"); }
   function shrink(next) {
+    next = next || mine(); // sur mon profil, le haut de l'écran est déjà pris
     if (small === next) return;
     small = next;
     turned = Date.now();
@@ -480,20 +603,42 @@
         e.clientY >= box.top && e.clientY <= box.bottom;
     }) || null;
   }
+  function heartNear(node) {
+    return [].filter.call(node.querySelectorAll("svg"), function (svg) {
+      // Les petits cœurs sont ceux des commentaires.
+      return svg.getBoundingClientRect().width >= 20 && LIKE.concat(LIKED).indexOf(label(svg)) >= 0;
+    })[0];
+  }
   function like(media) {
     for (var n = media.parentElement; n && n !== document.body; n = n.parentElement) {
-      var hearts = [].filter.call(n.querySelectorAll("svg"), function (svg) {
-        // Les petits cœurs sont ceux des commentaires.
-        return svg.getBoundingClientRect().width >= 20 && LIKE.concat(LIKED).indexOf(label(svg)) >= 0;
-      });
-      if (!hearts.length) continue;
-      if (LIKE.indexOf(label(hearts[0])) >= 0) { // déjà aimée : on ne retire rien
-        var button = hearts[0].closest("button,[role=button]") || hearts[0].parentElement;
-        button.click();
-      }
+      var icon = heartNear(n);
+      if (!icon) continue;
+      if (LIKE.indexOf(label(icon)) >= 0) press(n, icon); // déjà aimée : on ne retire rien
       return true;
     }
     return false;
+  }
+  // Touche le vrai bouton « J'aime » du site : c'est lui qui l'enregistre sur le compte.
+  // Le site change aussitôt l'icône. Sinon, on refait un appui complet, puis on prévient.
+  function press(post, icon) {
+    (icon.closest("button,[role=button]") || icon.parentElement).click();
+    var missed = function () {
+      var now = post.isConnected && heartNear(post);
+      return now && LIKE.indexOf(label(now)) >= 0 ? now : null;
+    };
+    setTimeout(function () {
+      var again = missed();
+      if (!again) return;
+      var box = again.getBoundingClientRect();
+      ["pointerdown", "mousedown", "pointerup", "mouseup", "click"].forEach(function (type) {
+        var Kind = type.indexOf("pointer") === 0 ? PointerEvent : MouseEvent;
+        again.dispatchEvent(new Kind(type, { bubbles: true, cancelable: true, view: window, detail: 1,
+          clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 }));
+      });
+      setTimeout(function () {
+        if (missed()) note("Instagram n\u2019a pas enregistré ton J\u2019aime. Touche le cœur sous la publication.");
+      }, 1500);
+    }, 800);
   }
   function heart(x, y) {
     var box = document.createElement("div");
@@ -570,6 +715,7 @@
   var GEAR = ["options", "paramètres", "réglages", "settings"];
   var PLUS = "<path d='M12 4v16M4 12h16'/>";
   var SHAPES = {
+    down: "<path d='m6 9.500 6 6 6-6'/>",
     lock: "<rect x='4.5' y='10' width='15' height='11' rx='3'/><path d='M8 10V7a4 4 0 0 1 8 0v3'/>",
     gear: "<path d='M3 6h18M3 12h18M3 18h18'/>",
     people: "<circle cx='9.5' cy='8' r='4'/><path d='M2.5 20.5c.6-4 3.4-6 7-6s6.4 2 7 6M19 7v6M16 10h6'/>",
@@ -584,26 +730,44 @@
 
   var PROFILE =
     "[data-dose-gone]{display:none!important}" +
-    "[data-dose-top],[data-dose-actions],[data-dose-lists]{box-sizing:border-box;width:100%;display:flex;align-items:center;" +
+    "[data-dose-ui=profile]{box-sizing:border-box;width:100vw;margin-left:calc(50% - 50vw);flex:none;display:flex;align-items:center;" +
       "color:rgb(var(--ig-primary-text));font-family:-apple-system,system-ui,sans-serif}" +
-    "[data-dose-top]{height:52px;padding:0 6px;justify-content:space-between;position:sticky;top:0;z-index:3;" +
-      "background:rgb(var(--ig-primary-background))}" +
-    "[data-dose-top] strong{display:flex;align-items:center;gap:6px;min-width:0;font-size:22px;font-weight:700}" +
-    "[data-dose-top] strong span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-decoration:underline;" +
-      "text-decoration-thickness:2px;text-underline-offset:5px}" +
-    "[data-dose-top] strong svg{width:17px;height:17px;flex:none}" +
-    "[data-dose-top] button{width:46px;height:46px}" +
-    "[data-dose-ui] svg{width:25px;height:25px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}" +
+    "[data-dose-ui] svg{width:25px;height:25px;flex:none}" +
     "[data-dose-ui] button{display:flex;align-items:center;justify-content:center;flex:none;margin:0;padding:0;border:0;" +
       "background:none;color:inherit;font:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}" +
-    "[data-dose-actions]{gap:6px;padding:12px 16px 8px}" +
-    "[data-dose-actions] button{height:36px;border-radius:10px;font-size:14px;font-weight:600;white-space:nowrap;" +
-      "background:rgba(var(--ig-primary-text),.09)}" +
+    "[data-dose-ui] button:active{opacity:.6}" +
+    // Haut : « + », pseudo souligné, menu.
+    "[data-dose-top]{padding:6px 18px;gap:12px;justify-content:space-between;position:sticky;top:0;z-index:3;" +
+      "background:rgb(var(--ig-primary-background))}" +
+    "[data-dose-top]>button{width:48px;height:48px;border-radius:16px;background:rgba(var(--ig-primary-text),.11)}" +
+    "[data-dose-ui] [data-dose-do=switch]{flex:0 1 auto;width:auto;min-width:0;gap:7px;background:none}" +
+    "[data-dose-do=switch] b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-bottom:3px;line-height:1.1;" +
+      "font-size:25px;font-weight:700;border-bottom:2px solid currentColor}" +
+    "[data-dose-do=switch] svg{width:18px;height:18px}" +
+    // Photo, nom et chiffres.
+    "[data-dose-head]{padding:12px 18px 16px;gap:24px}" +
+    "[data-dose-ui] [data-dose-do=avatar]{position:relative;width:95px;height:95px;border-radius:50%}" +
+    "[data-dose-do=avatar] img{width:100%;height:100%;border-radius:50%;object-fit:cover}" +
+    "[data-dose-do=avatar][data-dose-ring]{background:linear-gradient(45deg,#ffb02e,#ff2d6f 50%,#c52bdc)}" +
+    "[data-dose-do=avatar][data-dose-ring] img{width:87px;height:87px;border:2px solid rgb(var(--ig-primary-background))}" +
+    "[data-dose-do=avatar] i{position:absolute;right:-1px;bottom:-1px;width:25px;height:25px;border-radius:50%;display:flex;" +
+      "align-items:center;justify-content:center;background:rgb(var(--ig-primary-text));color:rgb(var(--ig-primary-background));" +
+      "box-shadow:0 0 0 3px rgb(var(--ig-primary-background))}[data-dose-do=avatar] i svg{width:15px;height:15px;stroke-width:3}" +
+    "[data-dose-info]{flex:1;min-width:0}[data-dose-info] strong{display:block;margin-bottom:12px;font-size:16px;font-weight:700;" +
+      "overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
+    "[data-dose-stats]{display:flex;justify-content:space-between;gap:8px}" +
+    "[data-dose-stats] button{flex-direction:column;align-items:flex-start;font-size:15px;line-height:1.3}" +
+    "[data-dose-stats] b{font-size:18px;font-weight:700}" +
+    // Boutons, puis J'aime, Enregistrés et Republiés sur une ligne.
+    "[data-dose-actions]{gap:6px;padding:10px 18px 14px}" +
+    "[data-dose-actions] button{height:36px;border-radius:9px;font-size:15px;font-weight:600;white-space:nowrap;" +
+      "background:rgba(var(--ig-primary-text),.11)}" +
     "[data-dose-actions] button:not([data-dose-do=people]){flex:1 1 0;min-width:0}" +
-    "[data-dose-actions] [data-dose-do=people]{width:40px}[data-dose-actions] svg{width:19px;height:19px}" +
-    "[data-dose-lists]{padding:4px 8px 10px}" +
-    "[data-dose-lists] button{flex:1 1 0;min-height:48px;gap:7px;font-size:13px;font-weight:600}" +
-    "[data-dose-lists] svg{width:20px;height:20px}" +
+    "[data-dose-actions] [data-dose-do=people]{width:36px}[data-dose-actions] svg{width:19px;height:19px}" +
+    "[data-dose-lists] button{position:relative;flex:1 1 0;height:56px;color:rgb(var(--ig-secondary-text))}" +
+    "[data-dose-lists] button[aria-current]{color:inherit}" +
+    "[data-dose-lists] button[aria-current]::after{content:'';position:absolute;bottom:0;left:22%;right:22%;height:2px;" +
+      "border-radius:1px;background:currentColor}" +
     "[data-dose-sheet]{position:fixed;inset:0;z-index:2147483000;border:0;background:rgba(0,0,0,.45);display:flex;align-items:flex-end}" +
     "[data-dose-sheet]>div{width:100%;box-sizing:border-box;padding:10px 12px calc(20px + env(safe-area-inset-bottom,0px));" +
       "border-radius:22px 22px 0 0;background:rgb(var(--ig-elevated-background));color:rgb(var(--ig-primary-text));" +
@@ -656,62 +820,176 @@
     }).catch(function () { /* sans réponse : pas de cadenas */ });
   }
 
+  // Un texte du site comme « 120 followers » : le plus petit élément qui le contient, ou null.
+  var STATS = { posts: "publications?|posts?", followers: "followers?|abonnés?|abonnées?",
+    following: "suivi\\(e\\)s|suivie?s?|abonnements?|following" };
+  function stat(nodes, words) {
+    var test = new RegExp("^(\\d[\\d\\s.,]*(?:[km](?= |$))?)\\s*(" + words + ")$"), found = null;
+    nodes.forEach(function (n) {
+      if (n.textContent.length > 40) return;
+      var m = test.exec(clean(n.textContent));
+      if (m) found = { node: n, number: m[1].trim(), name: m[2] };
+    });
+    return found;
+  }
+
+  // Cache un élément, puis les cadres qui n'ont plus rien à montrer : il ne reste pas de trou.
+  function gone(node, why) { if (node && !node.hasAttribute("data-dose-gone")) node.setAttribute("data-dose-gone", why || ""); }
+  function bare(node) {
+    var hidden = function (n) { var g = n.closest("[data-dose-gone]"); return g && g !== node && node.contains(g); };
+    if ([].some.call(node.querySelectorAll("img,svg,video,canvas,input,[data-dose-ui]"), function (n) { return !hidden(n); })) return false;
+    var walk = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+    while (walk.nextNode()) if (clean(walk.currentNode.data) && !hidden(walk.currentNode.parentElement)) return false;
+    return true;
+  }
+  function drop(node, main, tabs) {
+    if (!node) return;
+    gone(node);
+    for (var n = node.parentElement; n && n !== main && !n.contains(tabs) && bare(n); n = n.parentElement) gone(n, "empty");
+  }
+  function write(node, text) { if (node.textContent !== text) node.textContent = text; }
+
+  var site = {}; // les boutons du site que les nôtres remplacent
   function profile() {
-    var inside = me && (location.pathname + "/").indexOf("/" + me + "/") === 0 &&
-      /^\/[\w.]+\/?(reels|saved|tagged|reposts)?\/?$/.test(location.pathname);
+    var path = location.pathname;
+    var inside = me && (path + "/").indexOf("/" + me + "/") === 0 && /^\/[\w.]+\/?(reels|saved|tagged|reposts)?\/?$/.test(path);
     var main = inside && document.querySelector("main");
     var tabs = main && main.querySelector("[role=tablist]");
     var edit = main && ([].filter.call(main.querySelectorAll("a[href^='/accounts/edit']"), function (a) {
       return !a.closest("[data-dose-ui]");
     })[0] || named(main, EDIT)[0]);
+    document.documentElement.toggleAttribute("data-dose-mine", !!(tabs && edit));
     if (!tabs || !edit) { // pas mon profil, ou pas encore affiché
       document.querySelectorAll("[data-dose-ui=profile]").forEach(function (n) { n.remove(); });
       document.querySelectorAll("[data-dose-gone]").forEach(function (n) { n.removeAttribute("data-dose-gone"); });
+      site = {};
       return;
     }
     askPrivacy();
-    var hideNode = function (n) { if (n && !n.hasAttribute("data-dose-gone")) n.setAttribute("data-dose-gone", ""); };
+    // Un cadre vide a pu se remplir depuis (la bio, par exemple).
+    document.querySelectorAll("[data-dose-gone=empty]").forEach(function (n) { if (!bare(n)) n.removeAttribute("data-dose-gone"); });
 
+    // Ce que le site affiche au-dessus de ses onglets.
+    var above = [].filter.call(main.querySelectorAll("*"), function (n) {
+      return !n.closest("[data-dose-ui],svg") && !n.contains(tabs) && !tabs.contains(n) &&
+        tabs.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_PRECEDING;
+    });
+    var highlight = function (n) { return n.closest("a[href*='/stories/highlights/']"); };
+    var photos = above.filter(function (n) { return n.tagName === "IMG" && !highlight(n); });
+    var photo = photos.filter(function (n) { return /photo de profil|profile (photo|picture)/.test(clean(n.alt)); })[0] || photos[0];
+    var stats = {};
+    Object.keys(STATS).forEach(function (k) { stats[k] = stat(above, STATS[k]); });
+    var title = /^(?:\(\d+\+?\)\s*)?(.*?)\s*\(@([\w.]+)\)/.exec(document.title);
+    var full = title && title[2] === me ? title[1] : "";
+
+    // --- Nos éléments ---
     var top = main.querySelector("[data-dose-top]");
     if (!top) {
       top = make("div", { "data-dose-ui": "profile", "data-dose-top": "" });
-      var plus = button("create", PLUS);
+      var plus = button("create", PLUS), gear = button("gear", "gear");
       plus.setAttribute("aria-label", "Créer");
-      var title = make("strong");
-      title.appendChild(make("span"));
-      title.firstChild.textContent = me;
-      var gear = button("gear", "gear");
       gear.setAttribute("aria-label", "Paramètres");
-      top.appendChild(plus); top.appendChild(title); top.appendChild(gear);
+      top.append(plus, button("switch", ""), gear);
+      top.children[1].appendChild(make("b")).textContent = me;
       main.insertBefore(top, main.firstChild);
     }
-    var lock = top.querySelector("strong svg");
-    if (secret && !lock) top.querySelector("strong").insertAdjacentHTML("afterbegin", svg(SHAPES.lock));
+    var head = main.querySelector("[data-dose-head]");
+    if (!head) {
+      head = make("div", { "data-dose-ui": "profile", "data-dose-head": "" });
+      var face = button("avatar", "");
+      face.setAttribute("aria-label", "Ajouter une story");
+      face.append(make("img", { alt: "" }), make("i", {}, svg(PLUS)));
+      head.append(face, make("div", { "data-dose-info": "" }, "<strong></strong><div data-dose-stats></div>"));
+      top.after(head);
+    }
+    var image = photo || nav && nav.querySelector("[data-dose-tab=profile] img");
+    if (image && head.querySelector("img").src !== image.src) head.querySelector("img").src = image.src;
+    write(head.querySelector("strong"), full || me);
+    var row = head.querySelector("[data-dose-stats]");
+    Object.keys(STATS).forEach(function (k) {
+      var b = row.querySelector("[data-dose-do=" + k + "]");
+      if (!stats[k]) return;
+      if (!b) { b = button(k, ""); b.append(make("b"), make("span")); row.appendChild(b); }
+      write(b.firstChild, stats[k].number);
+      write(b.lastChild, stats[k].name);
+      site[k] = stats[k].node.closest("a,button,[role=button],[role=link]") || stats[k].node;
+    });
 
-    if (!main.querySelector("[data-dose-actions]")) {
-      var actions = make("div", { "data-dose-ui": "profile", "data-dose-actions": "" });
-      actions.appendChild(button("edit", "", "Modifier"));
-      actions.appendChild(button("share", "", "Partager le profil"));
+    var actions = main.querySelector("[data-dose-actions]"), lists = main.querySelector("[data-dose-lists]");
+    if (!actions) {
+      actions = make("div", { "data-dose-ui": "profile", "data-dose-actions": "" });
       var people = button("people", "people");
       people.setAttribute("aria-label", "Suggestions de comptes à suivre");
-      actions.appendChild(people);
-      var lists = make("div", { "data-dose-ui": "profile", "data-dose-lists": "" });
-      lists.appendChild(button("likes", "heart", "J\u2019aime"));
-      lists.appendChild(button("saved", "save", "Enregistrés"));
-      lists.appendChild(button("reposts", "repost", "Republiés"));
-      tabs.parentElement.insertBefore(actions, tabs);
-      tabs.parentElement.insertBefore(lists, tabs);
+      actions.append(button("edit", "", "Modifier"), button("share", "", "Partager le profil"), people);
+      lists = make("div", { "data-dose-ui": "profile", "data-dose-lists": "" });
+      [["likes", "heart", "J\u2019aime"], ["saved", "save", "Enregistrés"], ["reposts", "repost", "Republiés"]].forEach(function (x) {
+        var b = button(x[0], x[1]);
+        b.setAttribute("aria-label", x[2]);
+        lists.appendChild(b);
+      });
     }
-    // Ce que nos boutons remplacent.
-    hideNode(edit);
-    named(main, ARCHIVE).concat([].slice.call(main.querySelectorAll("a[href^='/archive/']"))).forEach(hideNode);
-    // L'en-tête du site n'a plus que le pseudo et les paramètres, repris dans le nôtre.
-    var gearLink = gearButton(), head = gearLink && gearLink.closest("header");
-    if (head && !main.contains(head) && !head.contains(main)) hideNode(head);
-    // Le pseudo du site ferait doublon avec le nôtre.
-    document.querySelectorAll("header h1,header h2,main h1,main h2").forEach(function (h) {
-      if (clean(h.textContent) === me.toLowerCase() && !h.querySelector("a,button,[role=button]")) hideNode(h);
+    // Les boutons passent avant les stories à la une, comme dans la vraie appli.
+    var before = main.querySelector("a[href*='/stories/highlights/']") || tabs;
+    while (before !== tabs && before.parentElement !== main && !before.parentElement.contains(tabs)) before = before.parentElement;
+    if (before === tabs ? actions.nextElementSibling !== lists : actions.nextElementSibling !== before) {
+      before.parentElement.insertBefore(actions, before === tabs && lists.isConnected ? lists : before);
+    }
+    if (lists.nextElementSibling !== tabs) tabs.parentElement.insertBefore(lists, tabs);
+    [].forEach.call(lists.children, function (b) {
+      var on = path.split("/")[2] === b.getAttribute("data-dose-do");
+      if (on !== b.hasAttribute("aria-current")) b.toggleAttribute("aria-current", on);
     });
+
+    // --- Ce que nos éléments remplacent ---
+    var hide = function (n) { drop(n, main, tabs); };
+    gone(tabs);
+    if (photo) {
+      site.avatar = photo.closest("button,[role=button],a") || photo;
+      var ring = !!(site.avatar.parentElement || site.avatar).querySelector("canvas");
+      head.querySelector("[data-dose-do=avatar]").toggleAttribute("data-dose-ring", ring);
+      if (ring) gone(site.avatar.parentElement);
+      hide(site.avatar);
+    }
+    Object.keys(stats).forEach(function (k) { if (stats[k]) hide(stats[k].node); });
+    hide(edit);
+    named(main, ARCHIVE).concat([].slice.call(main.querySelectorAll("a[href^='/archive/'],a[href*='threads.']"))).forEach(hide);
+    site.top = named(main, NEW)[0] || site.top;
+    above.forEach(function (n) {
+      var text = clean(n.textContent);
+      if (!n.childElementCount && (text === me.toLowerCase() || full && text === clean(full))) return hide(n);
+      // Boutons sans texte : suggestions, Threads, réglages…
+      if (n.matches("button,[role=button],a") && !text && n.querySelector("svg") && !highlight(n)) hide(n);
+      if (n === site.top) hide(n);
+    });
+
+    // L'en-tête du site, hors de la page du profil : il recouvrait le nôtre et laissait un vide.
+    var outside = [gearButton()].concat([].filter.call(document.querySelectorAll("h1,h2,header span,header a,nav span"), function (n) {
+      return clean(n.textContent) === me.toLowerCase();
+    }));
+    outside.forEach(function (n) {
+      if (!n || main.contains(n) || n.closest("[data-dose-ui],[data-dose-nav],[data-dose-old],[role=dialog]")) return;
+      site.switcher = clean(n.textContent) === me.toLowerCase() && n.closest("button,[role=button],a") || site.switcher;
+      while (n.parentElement && n.parentElement !== document.body && !n.parentElement.contains(main) &&
+             !n.parentElement.contains(oldRow) && n.parentElement.offsetHeight < 160) n = n.parentElement;
+      gone(n);
+    });
+
+    var name = top.children[1];
+    if (secret && !name.querySelector("[data-dose-lock]")) {
+      name.insertAdjacentHTML("afterbegin", svg(SHAPES.lock).replace("<svg", "<svg data-dose-lock"));
+    }
+    if (site.switcher && !name.querySelector("[data-dose-down]")) {
+      name.insertAdjacentHTML("beforeend", svg(SHAPES.down).replace("<svg", "<svg data-dose-down"));
+    }
+    lift(top);
+  }
+  // Le site garde parfois la place de son en-tête : on remonte le nôtre tout en haut.
+  function lift(top) {
+    if (document.scrollingElement.scrollTop > 0) return;
+    var margin = parseFloat(top.style.marginTop) || 0;
+    var hole = top.getBoundingClientRect().top + scrollY - margin;
+    if (hole < 1 || hole > 250) hole = 0;
+    if (Math.abs(hole + margin) > 1) top.style.marginTop = -hole + "px";
   }
 
   function gearButton() {
@@ -751,8 +1029,16 @@
     document.documentElement.appendChild(sheet);
   }
 
+  function pressSite(name) { if (site[name] && site[name].isConnected) site[name].click(); }
   var ACTIONS = {
     create: createSheet,
+    "switch": function () { pressSite("switcher"); },
+    avatar: function () { // ma story s'il y en a une, sinon en ajouter une
+      if (document.querySelector("[data-dose-ring]")) pressSite("avatar"); else ACTIONS["new-story"]();
+    },
+    posts: function () { if (location.pathname !== "/" + me + "/") go("/" + me + "/"); },
+    followers: function () { pressSite("followers"); },
+    following: function () { pressSite("following"); },
     edit: function () { go("/accounts/edit/"); },
     people: function () { go("/explore/people/"); },
     likes: function () { go("/your_activity/interactions/likes/"); },
@@ -788,8 +1074,7 @@
       }, 450);
     },
     "new-top": function () {
-      var add = named(document.querySelector("main") || document, NEW)[0];
-      if (add) add.click(); else note("Instagram n\u2019affiche pas la création de story à la une sur cette page.");
+      if (site.top && site.top.isConnected) site.top.click(); else note("Instagram n\u2019affiche pas la création de story à la une sur cette page.");
     }
   };
   ACTIONS["new-reel"] = ACTIONS["new-post"]; // une vidéo publiée devient un Reel
@@ -837,6 +1122,7 @@
     link.setAttribute("aria-current", "page");
     tab = [].indexOf.call(nav.children, link);
     document.documentElement.style.setProperty("--dose-tab", tab);
+    drawIcons();
   }
 
   // Ouvre un menu. Le lien du site est le plus rapide ; sinon on change l'adresse nous-mêmes.
@@ -905,6 +1191,7 @@
     slide(tab >= from ? 1 : -1, open);
   }, true);
 
+  var wasMine = false;
   function check() {
     var root = document.documentElement;
     if (!root) return;
@@ -914,6 +1201,8 @@
     var id = reelId(path);
     if (path !== lastPath) {
       lastPath = path;
+      movedAt = Date.now();
+      settled = false;
       dirty = everything = true;
       closeSheet();
       shrink(false);
@@ -925,13 +1214,21 @@
       return;
     }
     firstReel = id;
+    if (!settled && Date.now() - movedAt > 1200) settled = dirty = true;
 
     if (dirty) {
       dirty = false;
       scan();
       profile();
+      typing();
     }
     if (nav) showNav();
+    if (mine()) {
+      shrink(true);
+      var top = document.querySelector("[data-dose-top]");
+      if (top) lift(top);
+    } else if (wasMine) shrink(false);
+    wasMine = mine();
     videos();
     var page = {
       type: "page", path: path, reel: !!id,
@@ -945,6 +1242,7 @@
   }
 
   window.__dose = {
+    keyboard: function (open) { keyboard = open; if (nav) showNav(); },
     apply: function (next) {
       config = next;
       dirty = everything = true;

@@ -79,6 +79,7 @@ jobs:
           essai 3-fil "scrollTo(0,500)"
           essai 4-profil "document.querySelector('[data-dose-tab=profile]').click()"
           essai 5-creer "document.querySelector('[data-dose-tab=profile]').click();setTimeout(()=>document.querySelector('[data-dose-do=create]').click(),6000)"
+          SIMCTL_CHILD_DOSE_CLAVIER=1 essai 7-clavier "history.pushState({},'','/direct/t/1/');dispatchEvent(new PopStateEvent('popstate'))"
           xcrun simctl io "$ID" recordVideo --codec h264 --force captures/transition.mp4 &
           FILM=$!
           essai 6-messages "document.querySelector('[data-dose-tab=direct]').click()"

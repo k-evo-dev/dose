@@ -100,11 +100,12 @@ struct MainView: View {
                     }
                     if warning { warningBanner }
                 }
-                if browser.reel, store.options.reels == .single, gate == nil { ReelBar() }
+                if browser.reel, store.options.reels == .single, gate == nil, browser.keyboard == 0 { ReelBar() }
             }
+            .padding(.bottom, browser.keyboard)
             .animation(.easeOut(duration: 0.2), value: small)
             .background(background.ignoresSafeArea())
-            // Le site gère lui-même le clavier.
+            // La place du clavier est réservée par la marge ci-dessus.
             .ignoresSafeArea(edges: .bottom)
         } else {
             WelcomeView()

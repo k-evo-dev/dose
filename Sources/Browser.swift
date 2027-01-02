@@ -20,6 +20,8 @@ final class Browser: NSObject, ObservableObject {
     @Published private(set) var noVideo = false
     /// La page descend : la barre du haut se réduit.
     @Published private(set) var small = false
+    /// Hauteur prise par le clavier : la page s'arrête juste au-dessus.
+    @Published private(set) var keyboard: CGFloat = 0
     @Published private(set) var progress = 1.0
     @Published private(set) var loading = false
     @Published private(set) var failed = false
@@ -51,6 +53,17 @@ final class Browser: NSObject, ObservableObject {
         let refresh = UIRefreshControl()
         refresh.addTarget(self, action: #selector(pulled), for: .valueChanged)
         view.scrollView.refreshControl = refresh
+
+        // La page suit déjà le clavier (voir MainView). Sans ceci, WebKit la décale une deuxième fois.
+        let center = NotificationCenter.default
+        for name in [UIResponder.keyboardWillShowNotification, UIResponder.keyboardWillHideNotification,
+                     UIResponder.keyboardWillChangeFrameNotification, UIResponder.keyboardDidChangeFrameNotification] {
+            center.removeObserver(view, name: name, object: nil)
+        }
+        center.publisher(for: UIResponder.keyboardWillChangeFrameNotification)
+            .merge(with: center.publisher(for: UIResponder.keyboardWillHideNotification))
+            .sink { [weak self] note in self?.keyboardMoved(note) }
+            .store(in: &watchers)
 
         view.publisher(for: \.estimatedProgress)
             .sink { [weak self] value in self?.progress = value }
@@ -105,6 +118,11 @@ final class Browser: NSObject, ObservableObject {
         view.loadHTMLString(html, baseURL: Browser.home)
         DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in
             self?.view.evaluateJavaScript((environment["DOSE_ACTION"] ?? "") + ";null", completionHandler: nil)
+            if environment["DOSE_CLAVIER"] != nil { // ouvre le vrai clavier
+                let field = UITextField()
+                self?.view.window?.addSubview(field)
+                field.becomeFirstResponder()
+            }
         }
         return true
     }
@@ -131,6 +149,16 @@ final class Browser: NSObject, ObservableObject {
     static func isInstagram(_ url: URL) -> Bool {
         guard url.scheme == "https", let host = url.host else { return false }
         return host == "instagram.com" || host.hasSuffix(".instagram.com")
+    }
+
+    private func keyboardMoved(_ note: Notification) {
+        let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect ?? .zero
+        let hiding = note.name == UIResponder.keyboardWillHideNotification || frame.isEmpty
+        let height = hiding ? 0 : max(0, UIScreen.main.bounds.maxY - frame.minY)
+        guard height != keyboard else { return }
+        let time = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
+        withAnimation(.easeOut(duration: time)) { keyboard = height }
+        view.evaluateJavaScript("window.__dose && window.__dose.keyboard(\(height > 0)); null", completionHandler: nil)
     }
 
     @objc private func pulled() { reload() }

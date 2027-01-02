@@ -33,6 +33,11 @@ réglables. Gratuite et open source, sans aucun coût pour le développeur ni le
 - Dans Chrome, simuler le bas de l'iPhone (`Emulation.setSafeAreaInsetsOverride`, 34 px) : le site y ajoute des éléments invisibles sinon.
 - La barre du bas est la nôtre (`data-dose-nav`) ; celle du site reste cachée (`data-dose-old`) et fournit profil, photo, non lus et bouton « + ».
 - `Web/essai.html` : faux compte connecté, chargé sur l'iPhone virtuel (`DOSE_ESSAI`, version Debug seulement). Le vrai site connecté n'a jamais été vu : profil, son et vidéos restent à confirmer par l'utilisateur.
+- Profil : entièrement redessiné d'après la vraie appli (capture du 2 janvier 2027). `profile()` lit photo, nom et chiffres du site, cache les siens (`data-dose-gone`) et remonte le tout (`lift`). Trois onglets seulement : J'aime, Enregistrés, Republiés. Pas de Threads.
+- Icônes de la barre : celles du site, recopiées (`learn`). Ne pas les redessiner.
+- Vidéos : `sharpen` ne laisse au site que la meilleure qualité, 1440p au plus (souvent 720p sur le web).
+- Clavier : l'appli réduit la page (`Browser.keyboard`) et les observateurs de WebKit sont retirés.
+- Voir le texte de quelqu'un avant son envoi est impossible : Instagram signale seulement qu'il écrit.
 - Protection du compte ado : ne pas la désactiver ni la contourner.
 - Barre du bas : toujours vérifier que les icônes reçoivent la touche (`elementFromPoint`), pas seulement le rendu.
 
