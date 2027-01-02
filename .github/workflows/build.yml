@@ -38,6 +38,8 @@ jobs:
   # Un doigt virtuel essaie l'appli sur un iPhone 14 (voir Essais/Essais.swift) et prend des captures d'écran.
   essai:
     runs-on: macos-26-intel
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - name: Installer XcodeGen
@@ -67,14 +69,23 @@ jobs:
           xcrun xcresulttool export attachments --path essai.xcresult --output-path brut
           python3 - <<'FIN'
           import json, os, re, shutil
-          os.makedirs("captures/autres", exist_ok=True)
+          os.makedirs("captures", exist_ok=True)
           for test in json.load(open("brut/manifest.json")):
               for piece in test["attachments"]:
                   name = re.sub(r"_\d+_[0-9A-Fa-f-]{36}", "", piece["suggestedHumanReadableName"])
-                  folder = "captures" if re.match(r"\d+-.*\.png$", name) else "captures/autres"
-                  shutil.copy(os.path.join("brut", piece["exportedFileName"]), os.path.join(folder, name))
+                  if re.match(r"(\d+|erreur)-[\w-]+\.png$", name):
+                      shutil.copy(os.path.join("brut", piece["exportedFileName"]), os.path.join("captures", name))
           print(sorted(os.listdir("captures")))
           FIN
+      - name: Garder les captures du dernier essai dans la branche « captures »
+        if: always()
+        run: |
+          cd captures
+          git init -q -b captures
+          git add .
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "Captures de l'essai ${{ github.run_number }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" captures
+          rm -rf .git
       - uses: actions/upload-artifact@v4
         if: always()
         with:

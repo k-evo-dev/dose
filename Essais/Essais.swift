@@ -51,7 +51,7 @@ final class Essais: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [hidden], timeout: 15), .completed, what)
     }
 
-    func test1Menus() {
+    func test4Menus() {
         open()
         let home = menu("home"), direct = menu("direct"), profile = menu("profile")
         guard see(home, "barre du bas", within: 90) else { return photo("erreur-menus") }
@@ -86,7 +86,7 @@ final class Essais: XCTestCase {
         photo("6-appuis-rapides")
     }
 
-    func test2Conversation() {
+    func test3Conversation() {
         open()
         guard see(menu("direct"), "barre du bas", within: 90) else { return photo("erreur-conversation") }
         sleep(15)
@@ -113,8 +113,10 @@ final class Essais: XCTestCase {
         if see(keyboard, "clavier") {
             sleep(2)
             let gap = keyboard.frame.minY - field.frame.maxY
-            print("MESURE écart entre le texte et le clavier : \(gap) points")
-            XCTAssertLessThan(gap, 40, "trop d'espace sous la ligne où l'on écrit")
+            // Le clavier est mesuré sans ses suggestions de mots, hautes de 45 points environ.
+            print("MESURE écart entre le texte et les touches : \(gap) points")
+            XCTAssertLessThan(gap, 75, "trop d'espace sous la ligne où l'on écrit")
+            XCTAssertEqual(app.toolbars.count, 0, "la barre « OK » d'iOS est revenue au-dessus du clavier")
             XCTAssertGreaterThan(gap, 0, "le clavier couvre la ligne où l'on écrit")
             photo("9-clavier")
             let from = page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
@@ -136,7 +138,7 @@ final class Essais: XCTestCase {
         photo("12-conversation-decoree")
     }
 
-    func test3Limite() {
+    func test2Limite() {
         open(["DOSE_LIMITE": "1"])
         let ignore = app.buttons["Ignorer la limite"]
         guard see(ignore, "limite du jour", within: 60) else { return photo("erreur-limite") }
@@ -151,7 +153,7 @@ final class Essais: XCTestCase {
     }
 
     /// Le premier écran, puis le vrai site d'Instagram sans compte.
-    func test4Ouverture() {
+    func test1Ouverture() {
         open(trial: false, welcomed: false)
         let start = app.buttons["Ouvrir Instagram"]
         guard see(start, "premier écran", within: 60) else { return photo("erreur-ouverture") }

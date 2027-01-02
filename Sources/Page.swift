@@ -118,7 +118,12 @@ final class Page {
     func install(_ scripts: [String]) {
         let controller = view.configuration.userContentController
         controller.removeAllUserScripts()
-        for source in ["window.__doseTab = \"\(tab.rawValue)\";"] + scripts {
+        var first = "window.__doseTab = \"\(tab.rawValue)\";"
+        #if DEBUG
+        // L'ordinateur qui fait tourner l'iPhone virtuel est trop lent pour lire les vidéos du faux compte.
+        if ProcessInfo.processInfo.environment["DOSE_ESSAI"] != nil { first += "window.__calme = true;" }
+        #endif
+        for source in [first] + scripts {
             controller.addUserScript(
                 WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         }

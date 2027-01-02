@@ -96,7 +96,7 @@ struct MainView: View {
             .onReceive(clock) { _ in tick() }
             .onOpenURL(perform: open)
             .sheet(isPresented: $settings) { SettingsView() }
-            .sheet(item: $dressing) { ChatLookView(chat: $0.id, person: $0.person).presentationDetents([.medium, .large]) }
+            .sheet(item: $dressing) { ChatLookView(chat: $0.id, person: $0.person) }
     }
 
     @ViewBuilder private var content: some View {

@@ -22,6 +22,7 @@ réglables. Gratuite et open source, sans aucun coût pour le développeur ni le
   `Screens.swift` : style et écrans violets. `SettingsView.swift` : réglages, bilan, aide.
 - `Essais/Essais.swift` : essai automatique qui touche l'écran d'un iPhone 14 virtuel, avec le faux compte `Web/essai.html`.
 - `project.yml` (XcodeGen), `.github/workflows/build.yml` et `.github/xcode.sh` (fabrication sur GitHub).
+- Branche `captures` : captures du dernier essai, remplacées à chaque fois, même s'il échoue. Les erreurs et les « MESURE » sont dans le résumé public.
 - `apercu/dose.html` : maquettes (`?vue=reglages`, `?vue=limites`, `?vue=icone` pour refaire le logo).
 
 ### Entre dose.js et l'appli
