@@ -15,36 +15,45 @@ réglables. Gratuite et open source, sans aucun coût pour le développeur ni le
 
 ## Code
 - `Web/dose.js` : filtres injectés dans Instagram. Tests : `node Web/test.js`.
-- `Sources/Options.swift` : réglages, modes, compteurs. `Browser.swift` : la page web.
-  `DoseApp.swift` : écran principal et blocages. `Screens.swift` : style et écrans violets.
-  `SettingsView.swift` : réglages, bilan, aide.
-- `project.yml` (XcodeGen), `.github/workflows/build.yml` (fabrication sur GitHub).
+- `Sources/Page.swift` : une fenêtre du site par menu (`Tab`, `Page`) et le glissement entre elles (`Stage`).
+  `Browser.swift` : crée, garde et prépare ces fenêtres, reçoit les messages de dose.js, suit le clavier.
+  `GlassBar.swift` : barre du bas et icônes. `DoseApp.swift` : écran principal, barre du haut, blocages.
+  `ChatLook.swift` : fond et couleurs par conversation. `Options.swift` : réglages, modes, compteurs.
+  `Screens.swift` : style et écrans violets. `SettingsView.swift` : réglages, bilan, aide.
+- `Essais/Essais.swift` : essai automatique qui touche l'écran d'un iPhone 14 virtuel, avec le faux compte `Web/essai.html`.
+- `project.yml` (XcodeGen), `.github/workflows/build.yml` et `.github/xcode.sh` (fabrication sur GitHub).
 - `apercu/dose.html` : maquettes (`?vue=reglages`, `?vue=limites`, `?vue=icone` pour refaire le logo).
+
+### Entre dose.js et l'appli
+- L'appli donne `__doseConfig` et `__doseTab`, puis appelle `__dose.go / top / search / wear / keyboard / apply`.
+- dose.js envoie `page` (adresse, barre visible, loupe, connexion), `me` (pseudo, non lus), `chat` (conversation ouverte),
+  `open` (lien vers un autre menu) et `video`. Un message identique au précédent n'est pas renvoyé, sauf `video` et `open`.
 
 ## État
 - Dépôt public : https://github.com/k-evo-dev/dose-instagram (ex-`dose`). Jamais de signature Claude dans les commits.
-- Chaque envoi sur `main` fabrique l'appli, l'ouvre sur un iPhone virtuel, puis la publie dans Releases. `[skip ci]` pour l'éviter.
+- Chaque envoi sur `main` fabrique l'appli, l'essaie, puis la publie dans Releases si l'essai réussit. `[skip ci]` pour l'éviter.
 - Compile sur GitHub (Mac Intel, car `macos-latest` restait sans machine libre ; GitHub retire les Mac Intel en 2027).
-- Essayée sur un iPhone virtuel : accueil et page de connexion d'Instagram s'affichent.
-- Installée sur l'iPhone de l'utilisateur, compte connecté (1er janvier 2027). Filtres du fil pas encore confirmés.
+- Installée sur l'iPhone 14 de l'utilisateur, compte connecté. Le vrai site connecté n'a jamais été vu d'ici :
+  stories, conversation et page J'aime restent à confirmer par l'utilisateur.
+
+## À ne pas casser
+- Fluidité d'abord. Mesurer avant et après dans Chrome (processeur ralenti 4 fois) : rien qui relise toute la page à chaque changement.
+- Changer de menu = changer de fenêtre, jamais recharger. Dans une page, `go()` (pushState + popstate).
+- La barre du bas est celle de l'appli (Swift), fixe. Celle du site reste cachée (`data-dose-old`) et fournit pseudo, non lus et bouton « + ».
+- Icônes : toutes de la galerie Phosphor, en contour. Dans la barre du bas, seule celle du menu actif est pleine.
+- La page ne change pas de taille quand on défile. Elle se réduit seulement pour le clavier (`Browser.keyboard`),
+  et la barre « OK » d'iOS est retirée (`SiteView`) : elle créait l'écart au-dessus du clavier.
+- Recherche : loupe sur l'accueil, avant la cloche. Si elle n'a pas de place, l'appli la montre dans la barre du haut.
 - Fil : après 10 publications masquées à la suite, `endFeed` arrête le chargement, sinon Instagram charge sans fin.
-- Changer de page avec `go()` (pushState + popstate), jamais avec un rechargement, trop lent.
-- Modèle visuel : la vraie appli Instagram, sans les Reels (barre en capsule, pastille du menu actif, pages qui glissent, double appui pour aimer).
-- Dans Chrome, simuler le bas de l'iPhone (`Emulation.setSafeAreaInsetsOverride`, 34 px) : le site y ajoute des éléments invisibles sinon.
-- La barre du bas est la nôtre (`data-dose-nav`) ; celle du site reste cachée (`data-dose-old`) et fournit profil, photo, non lus et bouton « + ».
-- `Web/essai.html` : faux compte connecté, chargé sur l'iPhone virtuel (`DOSE_ESSAI`, version Debug seulement). Le vrai site connecté n'a jamais été vu : profil, son et vidéos restent à confirmer par l'utilisateur.
-- Profil : entièrement redessiné d'après la vraie appli (capture du 2 janvier 2027). `profile()` lit photo, nom et chiffres du site, cache les siens (`data-dose-gone`) et remonte le tout (`lift`). Trois onglets seulement : J'aime, Enregistrés, Republiés. Pas de Threads.
-- Icônes de la barre : celles du site, recopiées (`learn`). Ne pas les redessiner.
-- Vidéos : `sharpen` ne laisse au site que la meilleure qualité, 1440p au plus (souvent 720p sur le web).
-- Clavier : l'appli réduit la page (`Browser.keyboard`) et les observateurs de WebKit sont retirés.
+- Profil : redessiné d'après la vraie appli. Trois onglets (J'aime, Enregistrés, Republiés) qui restent dans le profil. Note en bulle sur la photo. Pas de Threads.
+- Vidéos : meilleure qualité, 1440p au plus. Stories : 720p et chargées d'avance, pour passer vite d'une personne à l'autre.
 - Voir le texte de quelqu'un avant son envoi est impossible : Instagram signale seulement qu'il écrit.
 - Protection du compte ado : ne pas la désactiver ni la contourner.
-- Barre du bas : toujours vérifier que les icônes reçoivent la touche (`elementFromPoint`), pas seulement le rendu.
+- Dans Chrome, simuler le bas de l'iPhone (`Emulation.setSafeAreaInsetsOverride`, 34 px).
 
 ## Prochaines étapes
-1. Installer `Dose.ipa` sur l'iPhone avec Sideloadly.
-   Vérifier que la recherche remplace bien le « + » de la barre du bas.
-2. Ajuster les filtres (pubs, suggestions, Reel unique) sur un vrai compte.
+1. Confirmer sur le vrai compte : stories, conversation, J'aime, taille des photos reçues.
+2. Ajuster les filtres (pubs, suggestions, Reel unique) selon ses retours.
 
 ## Contraintes
 - Pas d'App Store sans 99 € par an. Un logo et un usage si proches d'Instagram y seraient aussi risqués.

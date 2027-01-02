@@ -89,7 +89,7 @@ struct SettingsView: View {
                 Text("Aucune").tag(0)
                 ForEach([3, 5, 10, 15, 20, 30, 50], id: \.self) { Text("\($0)").tag($0) }
             }
-            Toggle("Rallonge de 5 minutes, une fois par jour", isOn: $store.options.extra)
+            Toggle("Pouvoir ignorer la limite de temps", isOn: $store.options.extra)
         }
     }
 
@@ -168,7 +168,7 @@ struct SettingsView: View {
                     }
                 }
         } footer: {
-            Text("Dose Insta n’est pas liée à Instagram ni à Meta. Tes réglages et ton bilan restent sur ton téléphone.")
+            Text("Dose Insta n’est pas liée à Instagram ni à Meta. Tes réglages et ton bilan restent sur ton téléphone. Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")")
         }
     }
 }

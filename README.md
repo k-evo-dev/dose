@@ -20,10 +20,11 @@ passe, il faut compléter les listes de mots en haut de `Web/dose.js`.
 
 - Reels : tout bloquer, un seul à la fois, ou ne rien bloquer.
 - Limite de temps et de vidéos par jour. Une vidéo compte après 3 secondes de lecture, stories comprises.
-- Rallonge de 5 minutes, une fois par jour.
+- « Ignorer la limite » quand le temps est fini : 5 minutes, 15 minutes ou 1 heure de plus. Se coupe dans les réglages.
 - Blocage de nuit, avec les messages toujours ouverts si tu veux.
 - Pubs et suggestions masquées.
 - Thème clair, sombre ou couleur au choix, photos en noir et blanc.
+- Fond et couleurs des bulles au choix pour chaque conversation, avec tes photos si tu veux. Seul ton téléphone les voit.
 - Temps restant à l'écran et bilan de la semaine, gardés sur le téléphone.
 
 ## Installer sur iPhone
@@ -41,7 +42,7 @@ Limite d'Apple : l'appli doit être **rafraîchie tous les 7 jours** (refais l'�
 ## Construire l'appli soi-même (gratuit, sans Mac)
 
 Copie ce dépôt avec **Fork**, puis lance « Construire Dose » dans l'onglet **Actions**.
-GitHub fabrique l'appli, l'ouvre sur un iPhone virtuel, puis la publie dans **Releases**.
+GitHub fabrique l'appli, l'essaie sur un iPhone 14 virtuel (`Essais/Essais.swift`), puis la publie dans **Releases**.
 
 ## Remplacer l'appli Instagram
 
@@ -57,6 +58,10 @@ Liens reconnus : `dose://instagram`, `dose://messages`, `dose://open?u=` suivi d
 ## Essayer les filtres
 
 `node Web/test.js`
+
+## Icônes
+
+Icônes de la galerie [Phosphor](https://phosphoricons.com), licence MIT, Copyright (c) 2023 Phosphor Icons.
 
 ## Licence MIT
 

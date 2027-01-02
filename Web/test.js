@@ -45,4 +45,22 @@ assert.deepEqual(kept(mpd(rep(2160, 3840, 9), rep(1440, 2560, 7), rep(720, 1280,
 assert.equal(kept(mpd(rep(360, 640, 1, "av01"), rep(720, 1280, 3, "av01"))).length, 2);
 assert.deepEqual(d.sharpen({ video_versions: [{ width: 480, height: 854, url: "b" }, { width: 720, height: 1280, url: "a" }] }, () => true),
   { video_versions: [{ width: 720, height: 1280, url: "a" }] });
+// Stories : 720p au plus, une seule photo par écran, et la première de chaque personne chargée d'avance.
+const shots = [], photo = (url, w) => ({ url, width: w, height: w * 2 });
+const tray = { reels_media: [{ items: [
+  { image_versions2: { candidates: [photo("petite", 320), photo("grande", 1080)] } },
+  { video_versions: [photo("1080", 1080), photo("720", 720)] }] }] };
+const items = d.sharpen(tray, () => true, 0, shots).reels_media[0].items;
+assert.deepEqual(items[0].image_versions2.candidates, [photo("grande", 1080)]);
+assert.deepEqual(items[1].video_versions, [photo("720", 720)]);
+assert.deepEqual(shots, [["grande"]]);
+assert.equal(d.chatId("/direct/t/12_a/"), "12_a");
+assert.equal(d.chatId("/direct/inbox/"), "");
+assert.equal(d.profileList("/lili/", "lili"), "");
+assert.equal(d.profileList("/lili/saved/", "lili"), "saved");
+assert.equal(d.profileList("/your_activity/interactions/likes/", "lili"), "likes");
+assert.equal(d.profileList("/tom/saved/", "lili"), null);
+assert.equal(d.profileList("/lili/", ""), null);
+assert.deepEqual(["/", "/reels/", "/direct/inbox/", "/lili/", "/tom/", "/direct/t/1/"].map((p) => d.menuOf(p, "lili")),
+  ["home", "reels", "direct", "profile", "", ""]);
 console.log("Filtres : tous les tests passent.");

@@ -16,7 +16,7 @@ targets:
       path: Info.plist
       properties:
         CFBundleDisplayName: Dose Insta
-        CFBundleShortVersionString: "1.0"
+        CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleLocalizations: [fr]
         UILaunchScreen:
           UIColorName: Violet
@@ -35,4 +35,26 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: org.dose.app
         TARGETED_DEVICE_FAMILY: "1"
         SWIFT_VERSION: "5.0"
+        MARKETING_VERSION: "1.0"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+  # Essais automatiques : un doigt virtuel ouvre les menus, une photo, le clavier…
+  DoseEssais:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Essais]
+    dependencies:
+      - target: Dose
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.dose.app.essais
+        GENERATE_INFOPLIST_FILE: "YES"
+        SWIFT_VERSION: "5.0"
+schemes:
+  Dose:
+    build:
+      targets:
+        Dose: all
+        DoseEssais: [test]
+    test:
+      config: Debug
+      targets: [DoseEssais]

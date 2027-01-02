@@ -9,6 +9,7 @@ struct Options: Codable, Equatable {
     var reels = ReelMode.single
     var minutes = 30
     var videos = 10
+    /// « Ignorer la limite » est proposé quand le temps est fini.
     var extra = true
     var night = true
     var nightStart = 22 * 60 + 30
@@ -70,7 +71,10 @@ enum Preset: String, CaseIterable, Identifiable {
 struct DayUse: Codable, Equatable {
     var seconds = 0
     var videos = 0
+    /// Ancienne rallonge de 5 minutes, encore lue dans les jours déjà enregistrés.
     var extra = false
+    /// Minutes ajoutées avec « Ignorer la limite ».
+    var bonus: Int?
 }
 
 struct Day: Identifiable {
@@ -83,19 +87,26 @@ struct Day: Identifiable {
 @MainActor
 final class Store: ObservableObject {
     @Published var options: Options { didSet { save(options, "options") } }
-    @Published private(set) var days: [String: DayUse] { didSet { save(days, "days") } }
+    @Published private(set) var days: [String: DayUse]
+    /// Fond et couleurs choisis, conversation par conversation.
+    @Published var looks: [String: ChatLook] { didSet { save(looks, "looks") } }
     @Published var welcomed: Bool { didSet { UserDefaults.standard.set(welcomed, forKey: "welcomed") } }
     @Published private(set) var now = Date()
 
     init() {
         options = Store.load("options") ?? Options()
         days = Store.load("days") ?? [:]
+        looks = Store.load("looks") ?? [:]
         welcomed = UserDefaults.standard.bool(forKey: "welcomed")
         // On garde deux mois de bilan.
         if let limit = Calendar.current.date(byAdding: .day, value: -60, to: Date()) {
             let oldest = Store.key(limit)
             days = days.filter { $0.key >= oldest }
         }
+        #if DEBUG
+        // Essai sur l'iPhone virtuel : la limite du jour est déjà atteinte.
+        if ProcessInfo.processInfo.environment["DOSE_LIMITE"] != nil { days[Store.key(now)] = DayUse(seconds: options.minutes * 60) }
+        #endif
     }
 
     // MARK: Compteurs
@@ -105,25 +116,37 @@ final class Store: ObservableObject {
     /// Secondes restantes aujourd'hui, ou nil sans limite.
     var remaining: Int? {
         guard options.minutes > 0 else { return nil }
-        return max(0, options.minutes * 60 + (today.extra ? 300 : 0) - today.seconds)
+        return max(0, options.minutes * 60 + (today.extra ? 300 : 0) + (today.bonus ?? 0) * 60 - today.seconds)
     }
 
     var videosLeft: Bool { options.videos == 0 || today.videos < options.videos }
 
     func tick(counting: Bool) {
         now = Date()
-        if counting { change { $0.seconds += 1 } }
+        guard counting else { return }
+        change { $0.seconds += 1 }
+        if today.seconds % 10 == 0 { keep() } // pas d'écriture à chaque seconde
     }
 
-    func addVideo() { change { $0.videos += 1 } }
+    func addVideo() {
+        change { $0.videos += 1 }
+        keep()
+    }
 
-    func takeExtra() { change { $0.extra = true } }
+    /// « Ignorer la limite » : des minutes en plus, seulement pour aujourd'hui.
+    func ignoreLimit(minutes: Int) {
+        change { $0.bonus = ($0.bonus ?? 0) + minutes }
+        keep()
+    }
 
     private func change(_ edit: (inout DayUse) -> Void) {
         var day = today
         edit(&day)
         days[Store.key(now)] = day
     }
+
+    /// Enregistre les compteurs.
+    func keep() { save(days, "days") }
 
     /// Les sept derniers jours, du plus ancien à aujourd'hui.
     var week: [Day] {

@@ -77,11 +77,12 @@
 
   // Le site reçoit la liste des qualités de chaque vidéo et en choisit souvent une basse.
   // On ne lui laisse que la meilleure, jusqu'à 1440p. `playable` : l'iPhone sait-il lire ce format ?
-  function best(list, playable) {
-    var good = list.filter(function (q) { return q.w && q.h && Math.min(q.w, q.h) <= 1440 && playable(q); });
+  // Pour les stories, `limit` vaut 720 : elles doivent démarrer tout de suite.
+  function best(list, playable, limit) {
+    var good = list.filter(function (q) { return q.w && q.h && Math.min(q.w, q.h) <= (limit || 1440) && playable(q); });
     return good.sort(function (a, b) { return b.w * b.h - a.w * a.h || b.rate - a.rate; })[0] || null;
   }
-  function bestManifest(xml, playable) {
+  function bestManifest(xml, playable, limit) {
     return xml.replace(/<AdaptationSet\b[\s\S]*?<\/AdaptationSet>/g, function (set) {
       var all = set.match(/<Representation\b[\s\S]*?<\/Representation>/g) || [];
       var read = function (text, name) { return (new RegExp("\\s" + name + "=\"([^\"]*)\"").exec(text) || ["", ""])[1]; };
@@ -89,30 +90,63 @@
         var tag = r.slice(0, r.indexOf(">"));
         return { text: r, w: +read(tag, "width"), h: +read(tag, "height"), rate: +read(tag, "bandwidth"),
           type: read(tag, "mimeType") + '; codecs="' + read(tag, "codecs") + '"' };
-      }), playable);
+      }), playable, limit);
       return top ? all.reduce(function (left, r) { return r === top.text ? left : left.replace(r, function () { return ""; }); }, set) : set;
     });
   }
-  function bestVersions(list) {
+  function bestVersions(list, limit) {
     var top = best(list.map(function (v) { return { v: v, w: v && v.width, h: v && v.height, rate: v && v.bandwidth || 0 }; }),
-      function () { return true; });
+      function () { return true; }, limit);
     return top ? [top.v] : list;
   }
-  function sharpen(data, playable) {
+  // `shots` reçoit, personne par personne, les photos des stories : on les charge d'avance.
+  function sharpen(data, playable, limit, shots) {
     if (!data || typeof data !== "object") return data;
     Object.keys(data).forEach(function (key) {
       var value = data[key];
       if (typeof value === "string") {
-        if (value.indexOf("<MPD") >= 0) data[key] = bestManifest(value, playable);
-      } else if (key === "video_versions" && Array.isArray(value)) data[key] = bestVersions(value);
-      else sharpen(value, playable);
+        if (value.indexOf("<MPD") >= 0) data[key] = bestManifest(value, playable, limit);
+      } else if (key === "video_versions" && Array.isArray(value)) data[key] = bestVersions(value, limit);
+      else if (limit && shots && key === "items" && Array.isArray(value)) {
+        shots.push(value.map(firstShot).filter(Boolean));
+        sharpen(value, playable, limit, shots);
+      } else sharpen(value, playable, /reels_media/.test(key) ? 720 : limit, shots);
     });
     return data;
+  }
+  // Ne garde que la meilleure photo d'une story, pour que le site demande celle qui est déjà chargée.
+  function firstShot(item) {
+    var photos = item && item.image_versions2;
+    if (!photos || !Array.isArray(photos.candidates)) return null;
+    photos.candidates = bestVersions(photos.candidates);
+    return photos.candidates[0] && photos.candidates[0].url || null;
+  }
+
+  // La conversation ouverte, ou "".
+  function chatId(path) {
+    var m = /^\/(?:u\/)?direct\/(?:\w+\/)?t\/([\w-]+)/.exec(path);
+    return m ? m[1] : "";
+  }
+  // La liste de mon profil affichée à cette adresse : "" pour les publications, null ailleurs que sur mon profil.
+  var LIKES = "/your_activity/interactions/likes/";
+  function profileList(path, me) {
+    if (!me) return null;
+    if (path.indexOf(LIKES.slice(0, -1)) === 0) return "likes";
+    var parts = path.split("/").filter(Boolean);
+    if (parts[0] !== me || parts.length > 2) return null;
+    return !parts[1] ? "" : ["saved", "reposts", "reels", "tagged"].indexOf(parts[1]) >= 0 ? parts[1] : null;
+  }
+  // Le menu de la barre du bas auquel appartient une adresse, ou "".
+  function menuOf(path, me) {
+    if (path === "/") return "home";
+    if (/^\/reels\/?$/.test(path)) return "reels";
+    if (/^\/(u\/)?direct\/(inbox\/?)?$/.test(path)) return "direct";
+    return me && path === "/" + me + "/" ? "profile" : "";
   }
 
   if (typeof module !== "undefined") {
     module.exports = { redirect: redirect, reason: reason, palette: palette, reelId: reelId, clean: clean, createCell: createCell,
-      sharpen: sharpen };
+      sharpen: sharpen, chatId: chatId, profileList: profileList, menuOf: menuOf };
     return;
   }
   if (!/(^|\.)instagram\.com$/.test(location.hostname)) return;
@@ -122,90 +156,129 @@
     var source = window.ManagedMediaSource || window.MediaSource;
     return !source || source.isTypeSupported(q.type);
   };
-  var parse = JSON.parse, readJson = Response.prototype.json;
+  var parse = JSON.parse;
   JSON.parse = function (text) {
     var data = parse.apply(this, arguments);
-    try { if (typeof text === "string" && /MPD|video_versions/.test(text)) sharpen(data, canPlay); } catch (e) { /* laissé tel quel */ }
+    try {
+      if (typeof text === "string" && /MPD|video_versions|reels_media/.test(text)) {
+        var shots = [];
+        sharpen(data, canPlay, 0, shots);
+        preload(shots);
+      }
+    } catch (e) { /* laissé tel quel */ }
     return data;
   };
+  // Passe par notre JSON.parse : un texte sans vidéo n'est pas relu une deuxième fois.
   Response.prototype.json = function () {
-    return readJson.call(this).then(function (data) {
-      try { sharpen(data, canPlay); } catch (e) { /* laissé tel quel */ }
-      return data;
-    });
+    return this.text().then(function (text) { return JSON.parse(text); });
   };
+  // La première story de chaque personne, puis la suite de celle qui est ouverte.
+  var loaded = new Set();
+  function preload(shots) {
+    shots.map(function (s) { return s[0]; }).concat(shots.length ? shots[0].slice(1) : []).filter(function (url) {
+      return url && !loaded.has(url);
+    }).slice(0, 12).forEach(function (url) {
+      loaded.add(url);
+      new Image().src = url;
+    });
+  }
 
   var config = window.__doseConfig ||
     { reels: "single", ads: true, suggestions: true, grey: false, color: null, videosLeft: true, paused: false };
+  var tab = window.__doseTab || ""; // le menu dont cette page est la fenêtre : home, reels, direct ou profile
   var firstReel = null;
   var dirty = true;
   var everything = true; // tout revérifier, sinon seulement les publications de `touched`
   var touched = new Set();
   var known = new WeakSet();
-  var changes = 0;
+  var changes = 0; // changements faits par le site, pas par nous
   var lastPath = "";
-  var lastPage = "";
+  var movedAt = Date.now();
+  var sent = {};
   var colored = [];
   var watched = new WeakMap(); // vidéo -> { src, seconds, at }
 
-  function send(message) {
+  // N'envoie un message à l'appli que s'il a changé.
+  function send(message, always) {
+    var text = JSON.stringify(message);
+    if (!always && sent[message.type] === text) return;
+    sent[message.type] = text;
     try { window.webkit.messageHandlers.dose.postMessage(message); } catch (e) { /* hors de l'appli */ }
+  }
+  function keep(name, value) { try { localStorage.setItem(name, value); } catch (e) { /* stockage refusé */ } }
+  function kept(name) { try { return localStorage.getItem(name) || ""; } catch (e) { return ""; } }
+
+  // --- Icônes : toutes de la même galerie, Phosphor (licence MIT) ---
+
+  var ICONS = {
+    bell: "M225.29,165.93C216.61,151,212,129.57,212,104a84,84,0,0,0-168,0c0,25.58-4.59,47-13.27,61.93A20.08,20.08,0,0,0,30.66,186,19.77,19.77,0,0,0,48,196H84.18a44,44,0,0,0,87.64,0H208a19.77,19.77,0,0,0,17.31-10A20.08,20.08,0,0,0,225.29,165.93ZM128,212a20,20,0,0,1-19.6-16h39.2A20,20,0,0,1,128,212ZM54.66,172C63.51,154,68,131.14,68,104a60,60,0,0,1,120,0c0,27.13,4.48,50,13.33,68Z",
+    search: "M232.49,215.51,185,168a92.12,92.12,0,1,0-17,17l47.53,47.54a12,12,0,0,0,17-17ZM44,112a68,68,0,1,1,68,68A68.07,68.07,0,0,1,44,112Z",
+    plus: "M228,128a12,12,0,0,1-12,12H140v76a12,12,0,0,1-24,0V140H40a12,12,0,0,1,0-24h76V40a12,12,0,0,1,24,0v76h76A12,12,0,0,1,228,128Z",
+    gear: "M228,128a12,12,0,0,1-12,12H40a12,12,0,0,1,0-24H216A12,12,0,0,1,228,128ZM40,76H216a12,12,0,0,0,0-24H40a12,12,0,0,0,0,24ZM216,180H40a12,12,0,0,0,0,24H216a12,12,0,0,0,0-24Z",
+    lock: "M208,76H180V56A52,52,0,0,0,76,56V76H48A20,20,0,0,0,28,96V208a20,20,0,0,0,20,20H208a20,20,0,0,0,20-20V96A20,20,0,0,0,208,76ZM100,56a28,28,0,0,1,56,0V76H100ZM204,204H52V100H204Z",
+    down: "M216.49,104.49l-80,80a12,12,0,0,1-17,0l-80-80a12,12,0,0,1,17-17L128,159l71.51-71.52a12,12,0,0,1,17,17Z",
+    people: "M256,136a12,12,0,0,1-12,12h-8v8a12,12,0,0,1-24,0v-8h-8a12,12,0,0,1,0-24h8v-8a12,12,0,0,1,24,0v8h8A12,12,0,0,1,256,136Zm-54.81,56.28a12,12,0,1,1-18.38,15.44C169.12,191.42,145,172,108,172c-28.89,0-55.46,12.68-74.81,35.72a12,12,0,0,1-18.38-15.44A124.08,124.08,0,0,1,63.5,156.53a72,72,0,1,1,89,0A124,124,0,0,1,201.19,192.28ZM108,148a48,48,0,1,0-48-48A48.05,48.05,0,0,0,108,148Z",
+    heart: "M178,36c-20.09,0-37.92,7.93-50,21.56C115.92,43.93,98.09,36,78,36a66.08,66.08,0,0,0-66,66c0,72.34,105.81,130.14,110.31,132.57a12,12,0,0,0,11.38,0C138.19,232.14,244,174.34,244,102A66.08,66.08,0,0,0,178,36Zm-5.49,142.36A328.69,328.69,0,0,1,128,210.16a328.69,328.69,0,0,1-44.51-31.8C61.82,159.77,36,131.42,36,102A42,42,0,0,1,78,60c17.8,0,32.7,9.4,38.89,24.54a12,12,0,0,0,22.22,0C145.3,69.4,160.2,60,178,60a42,42,0,0,1,42,42C220,131.42,194.18,159.77,172.51,178.36Z",
+    save: "M184,28H72A20,20,0,0,0,52,48V224a12,12,0,0,0,18.36,10.18l57.63-36,57.65,36A12,12,0,0,0,204,224V48A20,20,0,0,0,184,28Zm-4,174.35-45.65-28.53a12,12,0,0,0-12.72,0L76,202.35V52H180Z",
+    repost: "M20,128A76.08,76.08,0,0,1,96,52h99l-3.52-3.51a12,12,0,1,1,17-17l24,24a12,12,0,0,1,0,17l-24,24a12,12,0,0,1-17-17L195,76H96a52.06,52.06,0,0,0-52,52,12,12,0,0,1-24,0Zm204-12a12,12,0,0,0-12,12,52.06,52.06,0,0,1-52,52H61l3.52-3.51a12,12,0,1,0-17-17l-24,24a12,12,0,0,0,0,17l24,24a12,12,0,1,0,17-17L61,204h99a76.08,76.08,0,0,0,76-76A12,12,0,0,0,224,116Z",
+    reel: "M168,120a12,12,0,0,1-5.12,9.83l-40,28A12,12,0,0,1,104,148V92a12,12,0,0,1,18.88-9.83l40,28A12,12,0,0,1,168,120Zm68-56V176a28,28,0,0,1-28,28H48a28,28,0,0,1-28-28V64A28,28,0,0,1,48,36H208A28,28,0,0,1,236,64Zm-24,0a4,4,0,0,0-4-4H48a4,4,0,0,0-4,4V176a4,4,0,0,0,4,4H208a4,4,0,0,0,4-4ZM160,216H96a12,12,0,0,0,0,24h64a12,12,0,0,0,0-24Z",
+    post: "M208,28H48A20,20,0,0,0,28,48V208a20,20,0,0,0,20,20H208a20,20,0,0,0,20-20V48A20,20,0,0,0,208,28Zm-4,24v63.72L186.14,97.86a20,20,0,0,0-28.28,0L52,203.72V52ZM85.66,204,172,117.66l32,32V204ZM76,96a20,20,0,1,1,20,20A20,20,0,0,1,76,96Z",
+    story: "M128,20A108,108,0,1,0,236,128,108.12,108.12,0,0,0,128,20Zm0,192a84,84,0,1,1,84-84A84.09,84.09,0,0,1,128,212Zm52-84a12,12,0,0,1-12,12H140v28a12,12,0,0,1-24,0V140H88a12,12,0,0,1,0-24h28V88a12,12,0,0,1,24,0v28h28A12,12,0,0,1,180,128Z",
+    top: "M243,96a20.33,20.33,0,0,0-17.74-14l-56.59-4.57L146.83,24.62a20.36,20.36,0,0,0-37.66,0L87.35,77.44,30.76,82A20.45,20.45,0,0,0,19.1,117.88l43.18,37.24-13.2,55.7A20.37,20.37,0,0,0,79.57,233L128,203.19,176.43,233a20.39,20.39,0,0,0,30.49-22.15l-13.2-55.7,43.18-37.24A20.43,20.43,0,0,0,243,96ZM172.53,141.7a12,12,0,0,0-3.84,11.86L181.58,208l-47.29-29.08a12,12,0,0,0-12.58,0L74.42,208l12.89-54.4a12,12,0,0,0-3.84-11.86L41.2,105.24l55.4-4.47a12,12,0,0,0,10.13-7.38L128,41.89l21.27,51.5a12,12,0,0,0,10.13,7.38l55.4,4.47Z"
+  };
+  function svg(name, more) {
+    return "<svg data-dose-own " + (more || "") + " viewBox='0 0 256 256' fill='currentColor' aria-hidden='true'><path d='" +
+      ICONS[name] + "'/></svg>";
+  }
+  function make(tag, attributes, html) {
+    var node = document.createElement(tag);
+    Object.keys(attributes || {}).forEach(function (k) { node.setAttribute(k, attributes[k]); });
+    if (html) node.innerHTML = html;
+    return node;
   }
 
   // --- Apparence et éléments masqués ---
 
-  // Barre du bas, aux mesures de la vraie appli : capsule de verre, pastille derrière le menu actif.
-  // Celle du site est cachée : elle disparaît dans les messages.
-  var GLASS =
+  // La barre du bas appartient à l'appli. Celle du site reste là, cachée : elle donne mon profil et le bouton « + ».
+  var BARS =
     "[data-dose-old]{opacity:0!important;visibility:hidden!important;pointer-events:none!important}" +
     "[data-dose-old] *{visibility:hidden!important;pointer-events:none!important}" +
-    "[data-dose-nav]{position:fixed;left:22px;right:22px;bottom:max(12px,calc(env(safe-area-inset-bottom,0px) - 11px));" +
-      "height:64px;box-sizing:border-box;padding:0 5px;display:flex;border-radius:32px;overflow:hidden;" +
-      "background:rgba(var(--ig-primary-background),.4);color:rgb(var(--ig-primary-text));" +
-      "-webkit-backdrop-filter:blur(16px) saturate(190%);backdrop-filter:blur(16px) saturate(190%);" +
-      "box-shadow:inset 0 0 0 1px rgba(var(--ig-primary-text),.16),inset 0 1px 1px rgba(255,255,255,.35),0 6px 24px rgba(0,0,0,.16)}" +
-    "[data-dose-nav][hidden]{display:none}" +
-    "[data-dose-nav]::before{content:'';position:absolute;top:5px;bottom:5px;border-radius:26px;" +
-      "width:calc((100% - 10px)/var(--dose-tabs,4));left:calc(5px + (100% - 10px)/var(--dose-tabs,4)*var(--dose-tab,0));" +
-      "background:rgba(var(--ig-primary-text),.16);transition:left .38s cubic-bezier(.3,1.25,.5,1)}" +
-    "[data-dose-tab]{position:relative;flex:1 1 0;min-width:0;display:flex;align-items:center;justify-content:center;" +
-      "color:inherit!important;text-decoration:none;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none}" +
-    "[data-dose-tab] svg{width:26px;height:26px}" +
-    "[data-dose-own]{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}" +
-    "[data-dose-tab][aria-current] [data-dose-own]{stroke-width:3}" +
-    "[data-dose-tab] img{width:27px;height:27px;border-radius:50%;object-fit:cover}" +
-    "[data-dose-tab][aria-current] img{box-shadow:0 0 0 2px currentColor}" +
-    "[data-dose-tab] b{position:absolute;top:9px;left:calc(50% + 4px);min-width:17px;height:17px;box-sizing:border-box;padding:0 4px;" +
-      "border-radius:9px;background:#ff3040;color:#fff;font:600 11px/17px -apple-system,sans-serif;text-align:center}" +
-    "[data-dose-inbox] main{padding-bottom:96px!important}";
+    "[data-dose-inbox] main{padding-bottom:96px!important}" +
+    "[data-dose-bell] svg:not([data-dose-own]){display:none!important}" +
+    "[data-dose-bell] svg[data-dose-own],[data-dose-search] svg{width:25px;height:25px;display:block}" +
+    "[data-dose-search]{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;flex:none;margin-left:auto;" +
+      "color:rgb(var(--ig-primary-text))!important;-webkit-tap-highlight-color:transparent}" +
+    "[data-dose-search]:active{opacity:.5}";
 
-  // Passage d'un menu à l'autre : l'ancienne page reste affichée jusqu'à ce que la nouvelle soit prête,
-  // puis les deux glissent. Les animations sont lancées dans `slide`.
-  var MOVE =
-    "[data-dose-move] [data-dose-nav]{view-transition-name:dose-bar}" +
-    "::view-transition{background:rgb(var(--ig-primary-background))}" +
-    "::view-transition-group(dose-bar){border-radius:31px;overflow:hidden;animation:none;" +
-      "-webkit-backdrop-filter:blur(16px) saturate(190%);backdrop-filter:blur(16px) saturate(190%)}" +
-    "::view-transition-old(dose-bar){display:none}::view-transition-new(dose-bar){animation:none}" +
-    "::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}" +
-    "@media (prefers-reduced-motion:reduce){[data-dose-nav]::before{transition:none}}";
+  var CHAT =
+    "[data-dose-bubble]{font-size:16px!important;line-height:21px!important}" +
+    "[data-dose-bubble] [dir=auto],[data-dose-bubble] span{font-size:inherit!important;line-height:inherit!important}" +
+    "[data-dose-bubble=mine]{background:var(--dose-mine,linear-gradient(135deg,#7a4dfb,#4a5cf6))!important}" +
+    "[data-dose-bubble=mine],[data-dose-bubble=mine] *{color:var(--dose-mine-ink,#fff)!important}" +
+    "[data-dose-look=theirs] [data-dose-bubble=theirs]{background:var(--dose-theirs)!important}" +
+    "[data-dose-look=theirs] [data-dose-bubble=theirs],[data-dose-look=theirs] [data-dose-bubble=theirs] *{color:var(--dose-theirs-ink)!important}" +
+    "[data-dose-walled] [data-dose-wall]{background:var(--dose-wall) center/cover no-repeat!important}" +
+    "[data-dose-walled] [data-dose-clear]{background:transparent!important}" +
+    "[data-dose-photo]{width:var(--dose-w)!important;height:var(--dose-h)!important;max-width:none!important;max-height:none!important;" +
+      "min-width:0!important;min-height:0!important;padding:0!important}img[data-dose-photo]{object-fit:cover}" +
+    "[data-dose-typing]{position:relative;overflow:hidden;border-radius:18px}[data-dose-typing]::after{content:'';" +
+      "position:absolute;inset:0;pointer-events:none;background:linear-gradient(100deg,transparent 20%,rgba(0,0,0,.5) 50%,transparent 80%);" +
+      "transform:translateX(-100%);animation:dose-wave 1.5s ease-in-out infinite}@keyframes dose-wave{to{transform:translateX(100%)}}" +
+    "[data-dose-typing=inline]{display:inline-block}";
 
   var style = document.createElement("style");
   function paint() {
     var css = "[data-dose-hide]{height:0!important;min-height:0!important;margin:0!important;padding:0!important;" +
       "border:0!important;overflow:hidden!important;visibility:hidden!important}";
-    css += GLASS + MOVE + PROFILE;
+    css += BARS + CHAT + PROFILE;
     css += "[data-dose-stop]{display:none!important}[data-dose-end]::after{content:'Tu as tout vu. Tire vers le bas pour actualiser.';" +
       "display:block;padding:48px 32px 140px;text-align:center;font-size:15px;line-height:1.4;color:rgb(var(--ig-secondary-text))}";
     if (config.reels !== "all") css += "a[href='/reels/']{display:none!important}";
-    css += "article,video{touch-action:manipulation}"; // pas de zoom au double appui
+    css += "a,button,[role=button],article,video,img{touch-action:manipulation}"; // pas de zoom ni d'attente au double appui
     css += "video[data-dose-fill]{object-fit:cover!important}";
-    css += "[data-dose-typing]{position:relative;overflow:hidden;border-radius:18px}[data-dose-typing]::after{content:'';" +
-      "position:absolute;inset:0;pointer-events:none;background:linear-gradient(100deg,transparent 20%,rgba(0,0,0,.5) 50%,transparent 80%);" +
-      "transform:translateX(-100%);animation:dose-wave 1.5s ease-in-out infinite}@keyframes dose-wave{to{transform:translateX(100%)}}";
     if (config.grey) css += "img,video{filter:grayscale(1)!important}";
     if (!config.videosLeft) css += "video:not([data-dose-ok]){filter:blur(24px)!important}";
-    style.textContent = css;
+    if (style.textContent !== css) style.textContent = css;
 
     var root = document.documentElement;
     colored.forEach(function (name) { root.style.removeProperty(name); });
@@ -260,151 +333,27 @@
     }
   }
 
-  // --- Barre du bas ---
+  // --- Ce que la barre du site nous apprend ---
 
-  var ICONS = {
-    home: "<path d='M3 10.2 12 2.8l9 7.4V20a1.2 1.2 0 0 1-1.2 1.2H15v-6a3 3 0 0 0-6 0v6H4.2A1.2 1.2 0 0 1 3 20z'/>",
-    reels: "<rect x='2.5' y='2.5' width='19' height='19' rx='5.5'/><path d='M10 8.600v6.800l5.6-3.400z' fill='currentColor'/>",
-    direct: "<path d='M21.3 3.3H2.9l6.3 7.1 2.5 10.3zM9.2 10.4l6.3-3.6' />",
-    search: "<circle cx='10.5' cy='10.5' r='8.5'/><path d='M16.6 16.6 22 22'/>",
-    profile: "<circle cx='12' cy='12' r='9.8'/><circle cx='12' cy='9.7' r='3.4'/><path d='M5.9 19.300c1.1-2.7 3.4-4 6.1-4s5 1.3 6.1 4'/>"
-  };
-  var NAMES = { home: "Accueil", reels: "Reels", direct: "Messages", search: "Rechercher", profile: "Profil" };
-  var nav = null, oldRow = null, lastBar = 0;
-  var hrefs = { home: "/", reels: "/reels/", direct: "/direct/inbox/", profile: "" };
-  var me = ""; // mon pseudo
-  try { me = localStorage.getItem("dose-me") || ""; } catch (e) { /* stockage refusé */ }
-  if (me) hrefs.profile = "/" + me + "/";
-
-  function make(tag, attributes, html) {
-    var node = document.createElement(tag);
-    Object.keys(attributes || {}).forEach(function (k) { node.setAttribute(k, attributes[k]); });
-    if (html) node.innerHTML = html;
-    return node;
-  }
-  function svg(shape) { return "<svg data-dose-own viewBox='0 0 24 24' aria-hidden='true'>" + shape + "</svg>"; }
-
-  // Les icônes de la barre sont celles du site, recopiées quand on les voit : au repos, et menu ouvert (« + »).
-  var icons = {}, movedAt = Date.now(), settled = false;
-  try { icons = parse(localStorage.getItem("dose-icons")) || {}; } catch (e) { /* stockage refusé */ }
-  function learn(name, link) {
-    var shape = link.querySelector("svg");
-    if (!shape || Date.now() - movedAt < 1000) return; // le site n'a pas fini de changer de menu
-    shape = shape.cloneNode(true);
-    ["class", "style", "role", "aria-label"].forEach(function (a) { shape.removeAttribute(a); });
-    shape.querySelectorAll("title").forEach(function (t) { t.remove(); });
-    shape.setAttribute("aria-hidden", "true");
-    var key = name + (currentTab() === name ? "+" : "");
-    if (icons[key] === shape.outerHTML) return;
-    icons[key] = shape.outerHTML;
-    try { localStorage.setItem("dose-icons", JSON.stringify(icons)); } catch (e) { /* stockage refusé */ }
-  }
-  function drawIcons() {
-    [].forEach.call(nav.children, function (a) {
-      if (a.querySelector("img")) return;
-      var name = a.getAttribute("data-dose-tab"), on = a.hasAttribute("aria-current");
-      var shape = icons[on ? name + "+" : name] || icons[name] || icons[name + "+"] || svg(ICONS[name]);
-      if (a.doseIcon === shape) return;
-      a.doseIcon = shape;
-      var old = a.querySelector("svg");
-      if (old) old.remove();
-      a.insertAdjacentHTML("afterbegin", shape);
-    });
-  }
+  var oldRow = null, lastBar = 0;
+  var me = kept("dose-me"); // mon pseudo
 
   function pseudo(path) {
     var m = /^\/([\w.]+)\/$/.exec(path || "");
     return m && ["explore", "reels", "direct", "create", "accounts", "stories", "u", "p"].indexOf(m[1]) < 0 ? m[1] : "";
   }
-
-  // Repère la barre du site à partir de ses liens, car ses classes changent souvent. Elle reste là, cachée :
-  // elle donne mon profil, ma photo, les messages non lus et le bouton pour publier.
+  // Repère la barre du site à partir de ses liens, car ses classes changent souvent.
   function findOld() {
     if (oldRow && oldRow.isConnected) return;
     oldRow = null;
     var links = document.querySelectorAll("a[href='/explore/'],a[href='/reels/'],a[href^='/direct/'],a[href^='/u/direct/'],a[href^='/create/']");
-    for (var i = 0; i < links.length && !oldRow; i++) {
-      if (!links[i].closest("[data-dose-nav]")) oldRow = inBar(links[i]);
-    }
+    for (var i = 0; i < links.length && !oldRow; i++) oldRow = inBar(links[i]);
     if (!oldRow) return;
     oldRow.setAttribute("data-dose-old", "");
     for (var n = oldRow.parentElement; n && n !== document.body && n.offsetHeight < 110; n = n.parentElement) {
       if (getComputedStyle(n).position === "fixed") { n.setAttribute("data-dose-old", ""); break; }
     }
   }
-
-  function dock() {
-    findOld();
-    var photo = null, unread = null;
-    if (oldRow) {
-      lastBar = Date.now();
-      oldRow.querySelectorAll("a[href]").forEach(function (a) {
-        var path = a.getAttribute("href");
-        var name = pseudo(path);
-        if (path === "/") learn("home", a);
-        else if (path === "/reels/") learn("reels", a);
-        if (/^\/(u\/)?direct\//.test(path)) {
-          learn("direct", a);
-          hrefs.direct = path;
-          unread = (a.textContent.match(/\d+\+?/) || [""])[0];
-        } else if (name || path === "/u/profile/") {
-          hrefs.profile = path;
-          photo = a.querySelector("img");
-          if (!photo) learn("profile", a);
-          if (name && name !== me) {
-            me = name;
-            try { localStorage.setItem("dose-me", me); } catch (e) { /* stockage refusé */ }
-          }
-        }
-      });
-    }
-    if (!nav) {
-      nav = make("nav", { "data-dose-nav": "", "aria-label": "Menu" });
-      nav.hidden = true;
-    }
-    if (!nav.isConnected) document.documentElement.appendChild(nav);
-    var tabs = ["home"].concat(config.reels === "all" ? ["reels"] : [], ["direct", "search", "profile"]);
-    if (nav.getAttribute("data-dose-nav") !== tabs.join()) {
-      nav.setAttribute("data-dose-nav", tabs.join());
-      nav.textContent = "";
-      tabs.forEach(function (name) {
-        nav.appendChild(make("a", { "data-dose-tab": name, "aria-label": NAMES[name] }));
-      });
-      document.documentElement.style.setProperty("--dose-tabs", tabs.length);
-    }
-    [].forEach.call(nav.children, function (a) {
-      var name = a.getAttribute("data-dose-tab");
-      var href = name === "search" ? searchPath() : hrefs[name] || "/accounts/login/";
-      if (a.getAttribute("href") !== href) a.setAttribute("href", href);
-    });
-    var mine = nav.querySelector("[data-dose-tab=profile]");
-    if (photo && photo.src && (!mine.querySelector("img") || mine.querySelector("img").src !== photo.src)) {
-      mine.textContent = "";
-      mine.appendChild(make("img", { src: photo.src, alt: "" }));
-    }
-    var direct = nav.querySelector("[data-dose-tab=direct]"), badge = direct.querySelector("b");
-    if (unread !== null && (badge ? badge.textContent : "") !== unread) {
-      if (badge) badge.remove();
-      if (unread) { badge = make("b"); badge.textContent = unread; direct.appendChild(badge); }
-    }
-    showTab(currentTab());
-    drawIcons();
-    showNav();
-  }
-
-  // Visible dans la liste des messages, et partout où le site a la sienne. Pas dans une conversation : on y écrit.
-  function showNav() {
-    var path = location.pathname;
-    var inbox = /^\/(u\/)?direct\/(inbox\/?)?$/.test(path);
-    var hide = keyboard || /^\/(stories|accounts|challenge|auth_platform|create)\//.test(path) || /^\/(u\/)?direct\/t\//.test(path) ||
-      !inbox && !(oldRow && oldRow.isConnected) && Date.now() - lastBar > 600;
-    if (nav.hidden !== hide) nav.hidden = hide;
-    document.documentElement.toggleAttribute("data-dose-inbox", inbox);
-    var fixed = oldRow && oldRow.closest("[data-dose-old]:not([data-dose-old] [data-dose-old])");
-    var level = fixed && parseInt(getComputedStyle(fixed).zIndex, 10);
-    if (level) nav.style.zIndex = level; else if (!nav.style.zIndex) nav.style.zIndex = 2;
-  }
-  var keyboard = false; // l'appli nous dit quand le clavier est ouvert
   function inBar(link) {
     for (var n = link.parentElement, i = 0; n && i < 5; n = n.parentElement, i++) {
       if (n.childElementCount < 3) continue;
@@ -413,10 +362,81 @@
     }
     return null;
   }
+  function learn() {
+    findOld();
+    if (!oldRow) return;
+    lastBar = Date.now();
+    var unread = "";
+    oldRow.querySelectorAll("a[href]").forEach(function (a) {
+      var path = a.getAttribute("href"), name = pseudo(path);
+      if (/^\/(u\/)?direct\//.test(path)) unread = (a.textContent.match(/\d+\+?/) || [""])[0];
+      if (!name || name === me) return;
+      me = name;
+      card = {};
+      keep("dose-me", me);
+    });
+    if (me) send({ type: "me", name: me, unread: unread });
+  }
 
-  function scan() {
-    dock();
-    var home = location.pathname === "/";
+  // Une fenêtre du site (commentaires, partage, menu) occupe-t-elle le bas de l'écran ?
+  function covered() {
+    return [].some.call(document.querySelectorAll("[role=dialog]"), function (d) {
+      var box = d.getBoundingClientRect();
+      return box.width > innerWidth * 0.5 && box.height > 80 && box.bottom > innerHeight - 90;
+    });
+  }
+  // La barre de l'appli se montre dans mes menus, et partout où le site a la sienne.
+  var keyboard = false;
+  function barShown(path) {
+    if (keyboard || chatId(path) || /^\/(stories|accounts|challenge|auth_platform|create)\//.test(path) ||
+      /\/comments\/?$/.test(path)) return false;
+    var mine = menuOf(path, me) || profileList(path, me) !== null || /^\/explore\//.test(path);
+    return !!(mine || oldRow && oldRow.isConnected || Date.now() - lastBar < 800) && !covered();
+  }
+
+  // --- Haut de l'accueil : recherche, puis cloche ---
+
+  var NOTICES = "a[href^='/notifications'],a[href^='/accounts/activity'],[aria-label='Notifications'],[aria-label='Notification']";
+  function topIcons(path) {
+    if (path !== "/") return;
+    var bell = document.querySelector("[data-dose-bell]");
+    if (!bell) {
+      var found = [].filter.call(document.querySelectorAll(NOTICES), function (n) {
+        return !n.closest("article,[data-dose-old],[role=dialog]") && n.getBoundingClientRect().top < 160 && n.getClientRects().length;
+      })[0];
+      bell = found && (found.closest("a,button,[role=button]") || found.parentElement);
+      if (!bell) return;
+      bell.setAttribute("data-dose-bell", "");
+    }
+    if (!bell.querySelector("svg[data-dose-own]")) {
+      var old = bell.querySelector("svg");
+      if (old) old.insertAdjacentHTML("afterend", svg("bell")); else bell.insertAdjacentHTML("afterbegin", svg("bell"));
+    }
+    var search = document.querySelector("[data-dose-search]");
+    if (search && search.nextElementSibling && search.nextElementSibling.contains(bell) || bell.hasAttribute("data-dose-full")) return;
+    if (search) search.remove();
+    // La case de la cloche : le plus grand cadre qui ne contient qu'elle.
+    var cell = bell;
+    while (cell.parentElement && cell.parentElement !== document.body && cell.parentElement.offsetWidth < 120 &&
+      cell.parentElement.querySelectorAll("a,button,[role=button]").length === 1) cell = cell.parentElement;
+    search = make("a", { "data-dose-search": "", href: searchPath(), role: "button", "aria-label": "Rechercher" }, svg("search"));
+    cell.parentElement.insertBefore(search, cell);
+    var a = search.getBoundingClientRect(), b = bell.getBoundingClientRect();
+    if (a.right > innerWidth || a.left < 0 || a.bottom < b.top || a.top > b.bottom) { // pas de place ici
+      search.remove();
+      bell.setAttribute("data-dose-full", "");
+    }
+  }
+  function searchPath() { return config.suggestions ? "/explore/search/" : "/explore/"; }
+  // Pas réussi à la placer dans la page : l'appli la montre dans sa propre barre.
+  function searchMissing(path) {
+    return path === "/" && !!me && Date.now() - movedAt > 2500 && !document.querySelector("[data-dose-search]");
+  }
+
+  function scan(path) {
+    learn();
+    topIcons(path);
+    var home = path === "/";
     var posts = document.querySelectorAll("article");
     posts.forEach(function (post) {
       if (!everything && !touched.has(post) && known.has(post)) return; // déjà vue, et rien n'a changé
@@ -432,17 +452,30 @@
     touched = new Set();
     endFeed(home, posts);
 
-    // Blocs « Suggestions pour vous » placés entre les publications.
-    document.querySelectorAll("[data-dose-hide=block]").forEach(function (b) { mark(b, null); });
-    if (!home || !config.suggestions || !posts.length) return;
-    document.querySelectorAll("main span, main h2, main h3, main h4").forEach(function (title) {
-      if (title.childElementCount || title.closest("article")) return;
-      if (SUGGESTION_WORDS.indexOf(clean(title.textContent)) < 0) return;
-      var block = title;
-      while (block.parentElement && block.parentElement.tagName !== "MAIN" &&
-             !block.parentElement.querySelector("article")) block = block.parentElement;
-      mark(block, "block");
+    suggestions(home && config.suggestions ? posts : []);
+  }
+
+  // Blocs « Suggestions pour vous » placés entre les publications : des voisins sans publication à l'intérieur.
+  var blocks = [];
+  function suggestions(posts) {
+    var parents = new Set(), found = [];
+    posts.forEach(function (post) {
+      for (var n = post.parentElement; n && n !== document.body && !parents.has(n); n = n.parentElement) {
+        parents.add(n);
+        if (n.tagName === "MAIN") break;
+      }
     });
+    parents.forEach(function (parent) {
+      [].forEach.call(parent.children, function (child) {
+        if (child.tagName === "ARTICLE" || parents.has(child) || child.closest("[data-dose-old]")) return;
+        if ([].some.call(child.querySelectorAll("span,h2,h3,h4"), function (title) {
+          return !title.childElementCount && title.textContent.length < 40 && SUGGESTION_WORDS.indexOf(clean(title.textContent)) >= 0;
+        })) found.push(child);
+      });
+    });
+    blocks.forEach(function (b) { if (found.indexOf(b) < 0) mark(b, null); });
+    found.forEach(function (b) { mark(b, "block"); });
+    blocks = found;
   }
 
   // --- Vidéos : comptées après 3 secondes de lecture ---
@@ -467,14 +500,14 @@
     if (!seen.counted && seen.seconds >= 3) {
       seen.counted = true;
       video.setAttribute("data-dose-ok", "");
-      send({ type: "video" });
+      send({ type: "video" }, true);
     }
   }
   ["play", "playing", "timeupdate"].forEach(function (name) {
     document.addEventListener(name, playing, true); // ces évènements ne remontent pas : capture
   });
 
-  // --- Stories : passage d'une personne à l'autre trois fois plus rapide ---
+  // --- Stories : passage immédiat d'une personne à l'autre ---
 
   ["transitionrun", "animationstart"].forEach(function (name) {
     document.addEventListener(name, function (e) {
@@ -482,32 +515,20 @@
       if (!/^\/stories\//.test(location.pathname) || !node.getAnimations) return;
       var box = node.getBoundingClientRect();
       if (box.width < innerWidth * 0.5 || box.height < 150) return; // la barre de progression garde sa vitesse
-      node.getAnimations().forEach(function (a) { a.playbackRate = 3; });
+      node.getAnimations().forEach(function (a) {
+        var time = a.effect && a.effect.getComputedTiming().duration;
+        if (time > 0 && time <= 1500) a.playbackRate = 12;
+      });
     }, true);
   });
-
-  // --- « En train d'écrire » : une vague plus foncée traverse la bulle ---
-
-  // Instagram n'envoie pas le texte avant son envoi, seulement le fait que quelqu'un écrit.
-  var TYPING = /^(.{1,40} )?(est )?(en train d'écrire|is typing|typing)( ?(…|\.\.\.))?$/;
-  function typing() {
-    var chat = /^\/(u\/)?direct\/t\//.test(location.pathname);
-    var found = chat ? [].filter.call(document.querySelectorAll("main [aria-label],main span,main div"), function (n) {
-      var name = n.getAttribute("aria-label");
-      if (!name && (n.childElementCount || !/(…|\.\.\.)$/.test(n.textContent))) return false;
-      return TYPING.test(clean(name || n.textContent).replace(/\u2019/g, "'"));
-    }) : [];
-    document.querySelectorAll("[data-dose-typing]").forEach(function (n) {
-      if (found.indexOf(n) < 0) n.removeAttribute("data-dose-typing");
-    });
-    found.forEach(function (n) { if (!n.hasAttribute("data-dose-typing")) n.setAttribute("data-dose-typing", ""); });
-  }
 
   // --- Vidéos plein cadre : pas de bandes sur les côtés ---
 
   // La vidéo remplit tout son cadre ; ce qui dépasse en haut et en bas est coupé, comme dans la vraie appli.
   function fill(video) {
     if (!video.videoWidth || video.videoWidth > video.videoHeight) return; // vidéo en largeur : rien à faire
+    var stamp = [innerWidth, innerHeight, video.videoWidth, video.currentSrc].join();
+    if (video.doseStamp === stamp) return; // déjà réglée
     var frame = null;
     for (var n = video.parentElement, i = 0; n && n !== document.body && i < 8; n = n.parentElement, i++) {
       var size = n.getBoundingClientRect();
@@ -517,6 +538,7 @@
     var box = frame.getBoundingClientRect();
     var height = Math.min(box.height, innerHeight);
     var key = Math.round(box.width) + "x" + Math.round(height);
+    video.doseStamp = stamp;
     if (video.getAttribute("data-dose-fill") === key) return;
     var own = video.getBoundingClientRect();
     if (own.width < box.width - 2) {
@@ -559,27 +581,6 @@
       fill(video);
       if (Date.now() - touchedAt > 700) unmute(video);
     });
-  }
-
-  // --- Barre du haut : réduite quand on descend ---
-
-  var small = false, marks = new WeakMap(), turned = 0;
-  document.addEventListener("scroll", function (e) {
-    var node = e.target === document ? document.scrollingElement : e.target;
-    if (!node || node.clientHeight < innerHeight * 0.5 || node.scrollHeight < node.clientHeight + 200) return;
-    var y = node.scrollTop, from = marks.has(node) ? marks.get(node) : 0;
-    if (y < 10) { marks.set(node, 0); return shrink(false); }
-    if (Date.now() - turned < 400) return marks.set(node, y); // la page bouge pendant que la barre change
-    if (small ? y > from : y < from) return marks.set(node, y); // même sens : on avance le repère
-    if (Math.abs(y - from) > 30) { marks.set(node, y); shrink(y > from); }
-  }, { capture: true, passive: true });
-  function mine() { return document.documentElement.hasAttribute("data-dose-mine"); }
-  function shrink(next) {
-    next = next || mine(); // sur mon profil, le haut de l'écran est déjà pris
-    if (small === next) return;
-    small = next;
-    turned = Date.now();
-    send({ type: "bar", small: small });
   }
 
   // --- Deux appuis rapides sur une vidéo ou une photo : « J'aime » ---
@@ -674,9 +675,12 @@
     var target = e.target, x = e.clientX, y = e.clientY;
     tap = { x: x, y: y, timer: setTimeout(function () {
       tap = null; // un seul appui : on le rend au site
-      target.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, view: window, detail: 1, clientX: x, clientY: y }));
-    }, 280) };
+      click(target, x, y);
+    }, 230) };
   }, true);
+  function click(target, x, y) {
+    target.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, view: window, detail: 1, clientX: x, clientY: y }));
+  }
 
   // --- Un seul Reel : pas de passage au suivant ---
 
@@ -706,6 +710,231 @@
   document.addEventListener("touchmove", hold, { passive: false, capture: true });
   document.addEventListener("wheel", hold, { passive: false, capture: true });
 
+  // --- Conversations ---
+
+  var INPUT = "textarea,input,[contenteditable=true],[role=textbox]";
+  var room = { id: "", list: null, name: "" };
+  var seen = new WeakSet(); // éléments de la conversation déjà examinés
+  var look = null; // fond et couleurs choisis dans l'appli pour cette personne
+
+  // La zone qui défile et contient les messages, sans la ligne où l'on écrit.
+  function findList() {
+    if (room.list && room.list.isConnected) return room.list;
+    var found = null;
+    [].filter.call(document.querySelectorAll("main div,main section,main ul"), function (n) {
+      return n.clientHeight > innerHeight * 0.3 && n.clientWidth > innerWidth * 0.8;
+    }).forEach(function (n) {
+      var flow = getComputedStyle(n).overflowY;
+      if ((flow === "auto" || flow === "scroll") && !n.querySelector(INPUT)) found = found && found.contains(n) && n.scrollHeight <= n.clientHeight ? found : n;
+    });
+    room.list = found;
+    if (found) found.setAttribute("data-dose-wall", "");
+    return found;
+  }
+  function solid(style) { return style.backgroundImage !== "none" || !/^(transparent|rgba\(.*, 0\))$/.test(style.backgroundColor); }
+
+  // Repère les bulles : un fond de couleur, arrondi, autour d'un texte. À droite, ce sont les miennes.
+  function bubbles(zone) {
+    var walk = document.createTreeWalker(zone, NodeFilter.SHOW_TEXT), found = [];
+    while (walk.nextNode()) {
+      var text = walk.currentNode, n = text.parentElement;
+      if (!n || seen.has(n) || !text.data.trim()) continue;
+      for (var done = false; n && n !== zone && !seen.has(n); n = n.parentElement) {
+        seen.add(n);
+        if (n.closest("svg,[data-dose-ui]")) break;
+        var s = getComputedStyle(n);
+        if (!solid(s)) continue;
+        var box = n.getBoundingClientRect();
+        if (box.width > innerWidth * 0.9) { found.push([n, "clear"]); continue; }
+        if (done || parseFloat(s.borderTopLeftRadius) + parseFloat(s.borderBottomRightRadius) < 10 || box.height < 26 || box.width < 26) continue;
+        done = true;
+        // Une carte avec une image (Reel, publication partagée) garde son fond neutre.
+        if ([].some.call(n.querySelectorAll("img,video"), function (m) { return m.offsetWidth >= 90; })) continue;
+        found.push([n, box.left > innerWidth - box.right ? "mine" : "theirs"]);
+      }
+    }
+    found.forEach(function (f) {
+      f[0].setAttribute(f[1] === "clear" ? "data-dose-clear" : "data-dose-bubble", f[1]);
+    });
+  }
+
+  // Le code du Reel ou de la publication derrière une vignette, ou "".
+  var CODE = /\/(?:reels?|p)\/([\w-]{5,})/;
+  function codeOf(img) {
+    for (var n = img, i = 0; n && i < 6; n = n.parentElement, i++) {
+      var link = n.matches("a[href]") ? n : n.querySelector("a[href*='/reel'],a[href*='/p/']");
+      var m = link && CODE.exec(link.getAttribute("href"));
+      if (m) return m[1];
+      if (n.offsetWidth > innerWidth * 0.8) break;
+    }
+    // Sans lien, l'adresse est dans les données que le site attache à la vignette.
+    var key = Object.keys(img).filter(function (k) { return k.indexOf("__reactFiber$") === 0; })[0];
+    for (var f = key && img[key], up = 0; f && up < 22; f = f.return, up++) {
+      var code = codeIn(f.memoizedProps, 3);
+      if (code) return code;
+    }
+    return "";
+  }
+  function codeIn(value, depth) {
+    if (typeof value === "string") { var m = CODE.exec(value); return m && /instagram\.com|^\//.test(value) ? m[1] : ""; }
+    if (!value || typeof value !== "object" || depth === 0 || value.nodeType || value.$$typeof) return "";
+    var keys = Object.keys(value);
+    for (var i = 0; i < keys.length && i < 40; i++) {
+      var found = keys[i] !== "children" && codeIn(value[keys[i]], depth - 1);
+      if (found) return found;
+    }
+    return "";
+  }
+  // Les messages n'ont qu'une petite image du Reel : on la remplace par la grande.
+  function sharpThumb(img, code) {
+    var big = new Image();
+    big.onload = function () {
+      if (big.naturalWidth <= img.naturalWidth * 1.2) return;
+      img.removeAttribute("srcset");
+      img.src = big.src;
+    };
+    big.src = "/p/" + code + "/media/?size=l";
+  }
+
+  // Une photo reçue prend presque toute la largeur, à ses vraies proportions.
+  function enlarge(img, box) {
+    var ratio = img.naturalHeight / img.naturalWidth;
+    var w = Math.min(innerWidth * 0.72, 330), h = w * ratio;
+    if (h > innerHeight * 0.58) { h = innerHeight * 0.58; w = h / ratio; }
+    if (w < box.width * 1.05) return;
+    var frames = [img];
+    for (var n = img.parentElement; n && n !== room.list; n = n.parentElement) {
+      var b = n.getBoundingClientRect();
+      if (Math.abs(b.width - box.width) > 6 || Math.abs(b.height - box.height) > 6) break;
+      frames.push(n);
+    }
+    if (!n || clean(n.textContent).length > 40) return; // une carte avec du texte, pas une photo seule
+    frames.forEach(function (f) {
+      f.style.setProperty("--dose-w", Math.round(w) + "px");
+      f.style.setProperty("--dose-h", Math.round(h) + "px");
+      f.setAttribute("data-dose-photo", "");
+    });
+    // Le site réserve parfois une hauteur fixe : on n'insiste pas, sinon la photo couvre le message suivant.
+    if (n.getBoundingClientRect().height < h - 4) frames.forEach(function (f) { f.removeAttribute("data-dose-photo"); });
+  }
+  function pictures(zone) {
+    [].forEach.call(zone.querySelectorAll("img"), function (img) {
+      if (seen.has(img) || !img.complete || !img.naturalWidth) return;
+      seen.add(img);
+      var box = img.getBoundingClientRect();
+      if (box.width < 90 || box.height < 60) return; // photo de profil, emoji
+      var code = codeOf(img);
+      if (code) sharpThumb(img, code); else enlarge(img, box);
+    });
+  }
+
+  function atBottom(list) {
+    return getComputedStyle(list).flexDirection === "column-reverse" ? Math.abs(list.scrollTop) < 60 :
+      list.scrollHeight - list.scrollTop - list.clientHeight < 60;
+  }
+  function toBottom(list) {
+    list.scrollTop = getComputedStyle(list).flexDirection === "column-reverse" ? 0 : list.scrollHeight;
+  }
+  function personName() {
+    var found = [].filter.call(document.querySelectorAll("main h1,main h2,main header span,header span,main a[href^='/'] span"), function (n) {
+      if (n.childElementCount || !n.textContent.trim() || n.textContent.length > 40) return false;
+      var box = n.getBoundingClientRect();
+      return box.top < 110 && box.width > 0 && box.bottom > 0;
+    })[0];
+    return found ? found.textContent.trim() : "";
+  }
+  function chat(path) {
+    var id = chatId(path);
+    if (id !== room.id) {
+      document.querySelectorAll("[data-dose-wall]").forEach(function (n) { n.removeAttribute("data-dose-wall"); });
+      room = { id: id, list: null, name: "" };
+      wear(null);
+      send({ type: "chat", id: id, name: "" });
+    }
+    if (!id) return;
+    var zone = findList() || document.querySelector("main");
+    if (!zone) return;
+    var stay = room.list && atBottom(room.list);
+    bubbles(zone);
+    pictures(zone);
+    if (stay) toBottom(room.list);
+    typing(zone);
+    if (!room.name && (room.name = personName())) send({ type: "chat", id: id, name: room.name });
+  }
+
+  // Applique le fond et les couleurs choisis pour cette personne.
+  function wear(next) {
+    look = next || {};
+    var root = document.documentElement;
+    var set = function (name, value) { if (value) root.style.setProperty(name, value); else root.style.removeProperty(name); };
+    set("--dose-mine", look.mine);
+    set("--dose-mine-ink", look.mineInk);
+    set("--dose-theirs", look.theirs);
+    set("--dose-theirs-ink", look.theirsInk);
+    set("--dose-wall", look.wall);
+    root.setAttribute("data-dose-look", look.theirs ? "theirs" : "");
+    root.toggleAttribute("data-dose-walled", !!look.wall);
+  }
+
+  // Un seul appui ouvre une photo ou une vidéo reçue. Sans ceci, iOS garde le premier pour « survoler » l'image.
+  var finger = null;
+  function mediaUnder(target) {
+    var zone = room.list || document.querySelector("main");
+    if (!zone || !zone.contains(target) || target.closest(INPUT)) return false;
+    for (var n = target, i = 0; n && n !== zone && i < 7; n = n.parentElement, i++) {
+      var box = n.getBoundingClientRect();
+      if (box.width > innerWidth * 0.85) return false;
+      if (n.matches("img,video,canvas") ? box.width >= 60 && box.height >= 60 : [].some.call(n.querySelectorAll("img,video,canvas"), function (m) {
+        return m.offsetWidth >= 90 && m.offsetHeight >= 60;
+      })) return true;
+    }
+    return false;
+  }
+  document.addEventListener("touchstart", function (e) {
+    var t = e.touches[0];
+    finger = room.id && e.touches.length === 1 ? { x: t.clientX, y: t.clientY, at: Date.now(), target: e.target, low: t.clientY } : null;
+  }, { capture: true, passive: true });
+  document.addEventListener("touchmove", function (e) {
+    if (!finger) return;
+    var t = e.touches[0];
+    // Le doigt descend dans les messages : le clavier se baisse, comme dans la vraie appli.
+    if (keyboard && t.clientY - finger.y > 24 && !finger.target.closest(INPUT)) hideKeyboard();
+    if (Math.hypot(t.clientX - finger.x, t.clientY - finger.y) > 10) finger.moved = true;
+  }, { capture: true, passive: true });
+  document.addEventListener("touchend", function (e) {
+    var t = finger;
+    finger = null;
+    if (!t || t.moved || Date.now() - t.at > 450 || config.paused) return;
+    if (e.cancelable && mediaUnder(t.target) && !reelOverChat(t.target)) {
+      e.preventDefault();
+      click(t.target, t.x, t.y);
+    } else if (keyboard && room.list && room.list.contains(t.target) && !t.target.closest("a,button,[role=button]," + INPUT)) hideKeyboard();
+  }, { capture: true, passive: false });
+  function hideKeyboard() {
+    var field = document.activeElement;
+    if (field && field !== document.body) field.blur();
+  }
+
+  // « En train d'écrire » : une vague plus foncée traverse la bulle.
+  // Instagram n'envoie pas le texte avant son envoi, seulement le fait que quelqu'un écrit.
+  var TYPING = /^(.{1,40} )?(est )?(en train d'écrire|is typing|typing)( ?(…|\.\.\.))?$/;
+  function typing(zone) {
+    var isTyping = function (text) { return text.length < 70 && TYPING.test(clean(text).replace(/\u2019/g, "'")); };
+    var found = [].filter.call(zone.querySelectorAll("[aria-label*='crire'],[aria-label*='yping']"), function (n) {
+      return isTyping(n.getAttribute("aria-label"));
+    });
+    var walk = document.createTreeWalker(zone, NodeFilter.SHOW_TEXT);
+    while (walk.nextNode()) if (/(…|\.\.\.)$/.test(walk.currentNode.data) && isTyping(walk.currentNode.data)) found.push(walk.currentNode.parentElement);
+    // La vague passe sur toute la bulle. Sur un simple bout de texte, elle en débordait.
+    found = found.map(function (n) { return n.closest("[data-dose-bubble]") || n; });
+    document.querySelectorAll("[data-dose-typing]").forEach(function (n) {
+      if (found.indexOf(n) < 0) n.removeAttribute("data-dose-typing");
+    });
+    found.forEach(function (n) {
+      if (!n.hasAttribute("data-dose-typing")) n.setAttribute("data-dose-typing", getComputedStyle(n).display === "inline" ? "inline" : "");
+    });
+  }
+
   // --- Mon profil, comme dans la vraie appli ---
 
   var EDIT = ["modifier le profil", "modifier profil", "edit profile"];
@@ -713,20 +942,8 @@
   var NEW = ["nouveau", "nouvelle", "new"];
   var STORY = ["story", "votre story", "your story", "ajouter à la story", "add to story"];
   var GEAR = ["options", "paramètres", "réglages", "settings"];
-  var PLUS = "<path d='M12 4v16M4 12h16'/>";
-  var SHAPES = {
-    down: "<path d='m6 9.500 6 6 6-6'/>",
-    lock: "<rect x='4.5' y='10' width='15' height='11' rx='3'/><path d='M8 10V7a4 4 0 0 1 8 0v3'/>",
-    gear: "<path d='M3 6h18M3 12h18M3 18h18'/>",
-    people: "<circle cx='9.5' cy='8' r='4'/><path d='M2.5 20.5c.6-4 3.4-6 7-6s6.4 2 7 6M19 7v6M16 10h6'/>",
-    heart: "<path d='M12 20.500C5 15.5 2.5 12.3 2.5 8.700A5 5 0 0 1 12 6.600a5 5 0 0 1 9.5 2.100c0 3.6-2.5 6.8-9.5 11.800z'/>",
-    save: "<path d='M19.5 21 12 14.5 4.5 21V3h15z'/>",
-    repost: "<path d='M4 12V8.500A3 3 0 0 1 7 5.500h11.500M15.5 2.500l3 3-3 3M20 12v3.500a3 3 0 0 1-3 3H5.500M8.5 21.500l-3-3 3-3'/>",
-    post: "<rect x='3' y='3' width='18' height='18' rx='4'/><path d='M12 8v8M8 12h8'/>",
-    story: "<circle cx='12' cy='12' r='9' stroke-dasharray='4 3'/><path d='M12 8.500v7M8.5 12h7'/>",
-    top: "<circle cx='12' cy='12' r='9'/><path d='m12 7.5 1.4 2.9 3.1.4-2.3 2.2.6 3.1-2.8-1.5-2.8 1.5.6-3.1-2.3-2.2 3.1-.4z'/>"
-  };
-  SHAPES.reel = ICONS.reels;
+  var NOTE = /^(note|notes|(ajouter|laisser|partager|créer|modifier) une note|votre note|ta note|your note|(leave|add|share) a note)( ?(…|\.\.\.))?$/;
+  var BACK = ["retour", "back", "précédent"];
 
   var PROFILE =
     "[data-dose-gone]{display:none!important}" +
@@ -743,20 +960,27 @@
     "[data-dose-ui] [data-dose-do=switch]{flex:0 1 auto;width:auto;min-width:0;gap:7px;background:none}" +
     "[data-dose-do=switch] b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-bottom:3px;line-height:1.1;" +
       "font-size:25px;font-weight:700;border-bottom:2px solid currentColor}" +
-    "[data-dose-do=switch] svg{width:18px;height:18px}" +
-    // Photo, nom et chiffres.
-    "[data-dose-head]{padding:12px 18px 16px;gap:24px}" +
-    "[data-dose-ui] [data-dose-do=avatar]{position:relative;width:95px;height:95px;border-radius:50%}" +
+    "[data-dose-do=switch] svg{width:19px;height:19px}" +
+    // Photo, nom et chiffres. La note est une bulle posée sur la photo.
+    "[data-dose-head]{padding:12px 18px 16px;gap:24px}[data-dose-head][data-dose-noted]{padding-top:34px}" +
+    "[data-dose-face]{position:relative;flex:none;width:95px;height:95px}" +
+    "[data-dose-ui] [data-dose-do=avatar]{width:95px;height:95px;border-radius:50%;background:rgba(var(--ig-primary-text),.11)}" +
     "[data-dose-do=avatar] img{width:100%;height:100%;border-radius:50%;object-fit:cover}" +
-    "[data-dose-do=avatar][data-dose-ring]{background:linear-gradient(45deg,#ffb02e,#ff2d6f 50%,#c52bdc)}" +
+    "[data-dose-ui] [data-dose-do=avatar][data-dose-ring]{background:linear-gradient(45deg,#ffb02e,#ff2d6f 50%,#c52bdc)}" +
     "[data-dose-do=avatar][data-dose-ring] img{width:87px;height:87px;border:2px solid rgb(var(--ig-primary-background))}" +
     "[data-dose-do=avatar] i{position:absolute;right:-1px;bottom:-1px;width:25px;height:25px;border-radius:50%;display:flex;" +
       "align-items:center;justify-content:center;background:rgb(var(--ig-primary-text));color:rgb(var(--ig-primary-background));" +
-      "box-shadow:0 0 0 3px rgb(var(--ig-primary-background))}[data-dose-do=avatar] i svg{width:15px;height:15px;stroke-width:3}" +
+      "box-shadow:0 0 0 3px rgb(var(--ig-primary-background))}[data-dose-do=avatar] i svg{width:15px;height:15px}" +
+    "[data-dose-ui] [data-dose-do=note]{position:absolute;left:-6px;top:-24px;z-index:1;max-width:116px;min-height:34px;padding:7px 12px;" +
+      "border-radius:17px;background:rgb(var(--ig-elevated-background));box-shadow:0 1px 8px rgba(0,0,0,.28);font-size:12px;line-height:15px;text-align:left}" +
+    "[data-dose-do=note]::before,[data-dose-do=note]::after{content:'';position:absolute;border-radius:50%;background:inherit}" +
+    "[data-dose-do=note]::before{width:10px;height:10px;left:18px;bottom:-4px}[data-dose-do=note]::after{width:5px;height:5px;left:26px;bottom:-11px}" +
+    "[data-dose-do=note] span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}" +
+    "[data-dose-do=note][data-dose-blank] span{color:rgb(var(--ig-secondary-text))}" +
     "[data-dose-info]{flex:1;min-width:0}[data-dose-info] strong{display:block;margin-bottom:12px;font-size:16px;font-weight:700;" +
       "overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
     "[data-dose-stats]{display:flex;justify-content:space-between;gap:8px}" +
-    "[data-dose-stats] button{flex-direction:column;align-items:flex-start;font-size:15px;line-height:1.3}" +
+    "[data-dose-ui] [data-dose-stats] button{flex-direction:column;align-items:flex-start;font-size:15px;line-height:1.3}" +
     "[data-dose-stats] b{font-size:18px;font-weight:700}" +
     // Boutons, puis J'aime, Enregistrés et Republiés sur une ligne.
     "[data-dose-actions]{gap:6px;padding:10px 18px 14px}" +
@@ -764,22 +988,23 @@
       "background:rgba(var(--ig-primary-text),.11)}" +
     "[data-dose-actions] button:not([data-dose-do=people]){flex:1 1 0;min-width:0}" +
     "[data-dose-actions] [data-dose-do=people]{width:36px}[data-dose-actions] svg{width:19px;height:19px}" +
-    "[data-dose-lists] button{position:relative;flex:1 1 0;height:56px;color:rgb(var(--ig-secondary-text))}" +
+    "[data-dose-lists] button{position:relative;flex:1 1 0;height:52px;color:rgb(var(--ig-secondary-text))}" +
     "[data-dose-lists] button[aria-current]{color:inherit}" +
     "[data-dose-lists] button[aria-current]::after{content:'';position:absolute;bottom:0;left:22%;right:22%;height:2px;" +
       "border-radius:1px;background:currentColor}" +
     "[data-dose-sheet]{position:fixed;inset:0;z-index:2147483000;border:0;background:rgba(0,0,0,.45);display:flex;align-items:flex-end}" +
     "[data-dose-sheet]>div{width:100%;box-sizing:border-box;padding:10px 12px calc(20px + env(safe-area-inset-bottom,0px));" +
       "border-radius:22px 22px 0 0;background:rgb(var(--ig-elevated-background));color:rgb(var(--ig-primary-text));" +
-      "font-family:-apple-system,system-ui,sans-serif}" +
+      "font-family:-apple-system,system-ui,sans-serif;animation:dose-rise .25s cubic-bezier(.2,.9,.3,1)}" +
+    "@keyframes dose-rise{from{transform:translateY(100%)}}" +
     "[data-dose-sheet] h2{margin:12px 0 8px;text-align:center;font-size:17px;font-weight:700}" +
-    "[data-dose-sheet] button{width:100%;min-height:54px;justify-content:flex-start;gap:14px;padding:0 10px;font-size:16px}" +
+    "[data-dose-ui] [data-dose-sheet] button,[data-dose-sheet] button{width:100%;min-height:54px;justify-content:flex-start;gap:14px;padding:0 10px;font-size:16px}" +
     "[data-dose-note]{position:fixed;left:24px;right:24px;bottom:110px;z-index:2147483001;padding:14px 18px;border-radius:16px;" +
       "background:rgb(var(--ig-primary-text));color:rgb(var(--ig-primary-background));text-align:center;" +
       "font:600 15px/1.35 -apple-system,system-ui,sans-serif}";
 
   function button(action, icon, text) {
-    var b = make("button", { type: "button", "data-dose-do": action }, icon ? svg(SHAPES[icon] || icon) : "");
+    var b = make("button", { type: "button", "data-dose-do": action }, icon ? svg(icon) : "");
     if (text) { var t = make("span"); t.textContent = text; b.appendChild(t); }
     return b;
   }
@@ -792,14 +1017,26 @@
   }
   function note(text) {
     document.querySelectorAll("[data-dose-note]").forEach(function (n) { n.remove(); });
-    var n = make("div", { "data-dose-note": "", role: "status" });
+    var n = make("div", { "data-dose-note": "", "data-dose-ui": "note", role: "status" });
     n.textContent = text;
     document.documentElement.appendChild(n);
     setTimeout(function () { n.remove(); }, 4000);
   }
 
+  // Ce que l'on sait de mon profil : il s'affiche tout de suite, même avant que le site ait répondu.
+  var card = {};
+  try { card = parse(kept("dose-card")) || {}; } catch (e) { /* rien de gardé */ }
+  if (card.me !== me) card = {};
+  function learnCard(next) {
+    next.me = me;
+    var text = JSON.stringify(next);
+    if (text === JSON.stringify(card)) return;
+    card = next;
+    keep("dose-card", text);
+  }
+
   // Mon compte est-il privé ? Lu dans les données que le site met dans sa propre page.
-  var secret = null, asked = false;
+  var asked = false;
   function privacy(text) {
     var at = -1, name = '"username":"' + me + '"';
     while ((at = text.indexOf(name, at + 1)) >= 0) {
@@ -812,11 +1049,13 @@
   function askPrivacy() {
     if (asked) return;
     asked = true;
+    var secret = null;
+    var save = function () { if (secret !== null) { learnCard(Object.assign({}, card, { secret: secret })); stale = true; plan(true); } };
     [].some.call(document.scripts, function (s) { return (secret = privacy(s.textContent)) !== null; });
-    if (secret !== null) return;
+    if (secret !== null) return save();
     fetch("/" + me + "/").then(function (r) { return r.text(); }).then(function (text) {
       secret = privacy(text);
-      dirty = true;
+      save();
     }).catch(function () { /* sans réponse : pas de cadenas */ });
   }
 
@@ -850,25 +1089,40 @@
   function write(node, text) { if (node.textContent !== text) node.textContent = text; }
 
   var site = {}; // les boutons du site que les nôtres remplacent
-  function profile() {
-    var path = location.pathname;
-    var inside = me && (path + "/").indexOf("/" + me + "/") === 0 && /^\/[\w.]+\/?(reels|saved|tagged|reposts)?\/?$/.test(path);
-    var main = inside && document.querySelector("main");
+  var stale = true; // le haut du profil a changé
+  function profile(path) {
+    var list = profileList(path, me);
+    var main = list !== null && document.querySelector("main") || list === "likes" && document.body;
     var tabs = main && main.querySelector("[role=tablist]");
-    var edit = main && ([].filter.call(main.querySelectorAll("a[href^='/accounts/edit']"), function (a) {
+    var edit = tabs && ([].filter.call(main.querySelectorAll("a[href^='/accounts/edit']"), function (a) {
       return !a.closest("[data-dose-ui]");
     })[0] || named(main, EDIT)[0]);
-    document.documentElement.toggleAttribute("data-dose-mine", !!(tabs && edit));
-    if (!tabs || !edit) { // pas mon profil, ou pas encore affiché
-      document.querySelectorAll("[data-dose-ui=profile]").forEach(function (n) { n.remove(); });
-      document.querySelectorAll("[data-dose-gone]").forEach(function (n) { n.removeAttribute("data-dose-gone"); });
-      site = {};
-      return;
-    }
-    askPrivacy();
+    var whole = !!(tabs && edit);
+    // Pas mon profil, ou rien à montrer encore.
+    if (!main || !whole && (!card.stats || !list && Date.now() - movedAt > 5000)) return clearProfile();
+    var drawn = main.querySelector("[data-dose-lists]");
+    if (drawn && !stale) return;
+    stale = false;
+    if (whole) askPrivacy();
+    document.documentElement.setAttribute("data-dose-mine", "");
+    if (whole) harvest(main, tabs, edit);
+    draw(main, whole ? tabs : null, list);
+    hideHeader(main);
+    lift(main.querySelector("[data-dose-top]"));
+  }
+  function clearProfile() {
+    if (!document.documentElement.hasAttribute("data-dose-mine")) return;
+    document.documentElement.removeAttribute("data-dose-mine");
+    document.querySelectorAll("[data-dose-ui=profile]").forEach(function (n) { n.remove(); });
+    document.querySelectorAll("[data-dose-gone]").forEach(function (n) { n.removeAttribute("data-dose-gone"); });
+    site = {};
+    stale = true;
+  }
+
+  // Lit la photo, le nom, la note et les chiffres du site, puis cache ce que nos éléments remplacent.
+  function harvest(main, tabs, edit) {
     // Un cadre vide a pu se remplir depuis (la bio, par exemple).
     document.querySelectorAll("[data-dose-gone=empty]").forEach(function (n) { if (!bare(n)) n.removeAttribute("data-dose-gone"); });
-
     // Ce que le site affiche au-dessus de ses onglets.
     var above = [].filter.call(main.querySelectorAll("*"), function (n) {
       return !n.closest("[data-dose-ui],svg") && !n.contains(tabs) && !tabs.contains(n) &&
@@ -877,16 +1131,66 @@
     var highlight = function (n) { return n.closest("a[href*='/stories/highlights/']"); };
     var photos = above.filter(function (n) { return n.tagName === "IMG" && !highlight(n); });
     var photo = photos.filter(function (n) { return /photo de profil|profile (photo|picture)/.test(clean(n.alt)); })[0] || photos[0];
-    var stats = {};
-    Object.keys(STATS).forEach(function (k) { stats[k] = stat(above, STATS[k]); });
     var title = /^(?:\(\d+\+?\)\s*)?(.*?)\s*\(@([\w.]+)\)/.exec(document.title);
     var full = title && title[2] === me ? title[1] : "";
+    var next = { full: full || card.full || "", photo: photo ? photo.src : card.photo || "", secret: card.secret, ring: false, stats: {} };
+    var stats = {};
+    Object.keys(STATS).forEach(function (k) {
+      stats[k] = stat(above, STATS[k]);
+      if (!stats[k]) { if (card.stats && card.stats[k]) next.stats[k] = card.stats[k]; return; }
+      next.stats[k] = { number: stats[k].number, name: stats[k].name };
+      site[k] = stats[k].node.closest("a,button,[role=button],[role=link]") || stats[k].node;
+    });
+    var hide = function (n) { drop(n, main, tabs); };
+    var names = above.filter(function (n) {
+      var text = clean(n.textContent);
+      return !n.childElementCount && (text === me.toLowerCase() || full && text === clean(full));
+    });
 
-    // --- Nos éléments ---
+    if (photo) {
+      site.avatar = photo.closest("button,[role=button],a") || photo;
+      // Le cadre autour de ma photo : il contient aussi ma note.
+      var borders = [edit, tabs].concat(names, Object.keys(stats).map(function (k) { return stats[k] && stats[k].node; })).filter(Boolean);
+      var zone = photo;
+      while (zone.parentElement && zone.parentElement !== main && !borders.some(function (b) { return zone.parentElement.contains(b); }) &&
+        !zone.parentElement.querySelector("a[href*='/stories/highlights/']")) zone = zone.parentElement;
+      next.ring = !!zone.querySelector("canvas");
+      var said = [].filter.call(zone.querySelectorAll("*"), function (n) {
+        return !n.childElementCount && !n.closest("svg") && n.textContent.trim();
+      }).map(function (n) { return { node: n, text: n.textContent.trim() }; })[0];
+      var icon = said ? null : above.filter(function (n) {
+        return n !== photo && !n.contains(photo) && NOTE.test(clean(n.getAttribute("aria-label") || n.childElementCount < 3 && n.textContent));
+      })[0];
+      if (said || icon) {
+        var bubble = said ? said.node : icon;
+        site.note = bubble.closest("button,[role=button],a") || bubble;
+        next.note = said && !NOTE.test(clean(said.text)) ? said.text.slice(0, 80) : "";
+        if (icon) hide(site.note);
+      }
+      hide(zone);
+    }
+    learnCard(next);
+
+    gone(tabs);
+    Object.keys(stats).forEach(function (k) { if (stats[k]) hide(stats[k].node); });
+    hide(edit);
+    names.forEach(hide);
+    named(main, ARCHIVE).concat([].slice.call(main.querySelectorAll("a[href^='/archive/'],a[href*='threads.']"))).forEach(hide);
+    site.top = named(main, NEW)[0] || site.top;
+    above.forEach(function (n) {
+      if (n === site.top) return hide(n);
+      // Boutons sans texte (suggestions, Threads, réglages…) et images qui ne sont pas des stories à la une.
+      if (n.matches("button,[role=button],a") && !clean(n.textContent) && n.querySelector("svg") && !highlight(n)) hide(n);
+      if (n.tagName === "IMG" && n !== photo && !highlight(n) && n.offsetWidth > 30) hide(n);
+    });
+  }
+
+  // Dessine le haut du profil. `tabs` : les onglets du site, ou rien sur les pages J'aime, Enregistrés et Republiés.
+  function draw(main, tabs, list) {
     var top = main.querySelector("[data-dose-top]");
     if (!top) {
       top = make("div", { "data-dose-ui": "profile", "data-dose-top": "" });
-      var plus = button("create", PLUS), gear = button("gear", "gear");
+      var plus = button("create", "plus"), gear = button("gear", "gear");
       plus.setAttribute("aria-label", "Créer");
       gear.setAttribute("aria-label", "Paramètres");
       top.append(plus, button("switch", ""), gear);
@@ -896,23 +1200,32 @@
     var head = main.querySelector("[data-dose-head]");
     if (!head) {
       head = make("div", { "data-dose-ui": "profile", "data-dose-head": "" });
-      var face = button("avatar", "");
-      face.setAttribute("aria-label", "Ajouter une story");
-      face.append(make("img", { alt: "" }), make("i", {}, svg(PLUS)));
+      var face = make("div", { "data-dose-face": "" }), avatar = button("avatar", "");
+      avatar.setAttribute("aria-label", "Ajouter une story");
+      avatar.append(make("img", { alt: "" }), make("i", {}, svg("plus")));
+      face.appendChild(avatar);
       head.append(face, make("div", { "data-dose-info": "" }, "<strong></strong><div data-dose-stats></div>"));
       top.after(head);
     }
-    var image = photo || nav && nav.querySelector("[data-dose-tab=profile] img");
-    if (image && head.querySelector("img").src !== image.src) head.querySelector("img").src = image.src;
-    write(head.querySelector("strong"), full || me);
+    var image = head.querySelector("img");
+    if (card.photo && image.src !== card.photo) image.src = card.photo;
+    head.querySelector("[data-dose-do=avatar]").toggleAttribute("data-dose-ring", !!card.ring);
+    write(head.querySelector("strong"), card.full || me);
+    var say = head.querySelector("[data-dose-do=note]");
+    head.toggleAttribute("data-dose-noted", card.note !== undefined);
+    if (card.note === undefined) { if (say) say.remove(); } else {
+      if (!say) { say = button("note", "", "…"); head.firstChild.appendChild(say); }
+      write(say.firstChild, card.note || "Note…");
+      say.setAttribute("aria-label", card.note ? "Ma note : " + card.note : "Ajouter une note");
+      say.toggleAttribute("data-dose-blank", !card.note);
+    }
     var row = head.querySelector("[data-dose-stats]");
     Object.keys(STATS).forEach(function (k) {
-      var b = row.querySelector("[data-dose-do=" + k + "]");
-      if (!stats[k]) return;
+      var b = row.querySelector("[data-dose-do=" + k + "]"), s = card.stats && card.stats[k];
+      if (!s) return;
       if (!b) { b = button(k, ""); b.append(make("b"), make("span")); row.appendChild(b); }
-      write(b.firstChild, stats[k].number);
-      write(b.lastChild, stats[k].name);
-      site[k] = stats[k].node.closest("a,button,[role=button],[role=link]") || stats[k].node;
+      write(b.firstChild, s.number);
+      write(b.lastChild, s.name);
     });
 
     var actions = main.querySelector("[data-dose-actions]"), lists = main.querySelector("[data-dose-lists]");
@@ -921,6 +1234,8 @@
       var people = button("people", "people");
       people.setAttribute("aria-label", "Suggestions de comptes à suivre");
       actions.append(button("edit", "", "Modifier"), button("share", "", "Partager le profil"), people);
+    }
+    if (!lists) {
       lists = make("div", { "data-dose-ui": "profile", "data-dose-lists": "" });
       [["likes", "heart", "J\u2019aime"], ["saved", "save", "Enregistrés"], ["reposts", "repost", "Republiés"]].forEach(function (x) {
         var b = button(x[0], x[1]);
@@ -928,64 +1243,48 @@
         lists.appendChild(b);
       });
     }
-    // Les boutons passent avant les stories à la une, comme dans la vraie appli.
-    var before = main.querySelector("a[href*='/stories/highlights/']") || tabs;
-    while (before !== tabs && before.parentElement !== main && !before.parentElement.contains(tabs)) before = before.parentElement;
-    if (before === tabs ? actions.nextElementSibling !== lists : actions.nextElementSibling !== before) {
-      before.parentElement.insertBefore(actions, before === tabs && lists.isConnected ? lists : before);
+    if (!tabs) {
+      if (head.nextElementSibling !== actions) head.after(actions);
+      if (actions.nextElementSibling !== lists) actions.after(lists);
+    } else {
+      // Les boutons passent avant les stories à la une, comme dans la vraie appli.
+      var before = main.querySelector("a[href*='/stories/highlights/']") || tabs;
+      while (before !== tabs && before.parentElement !== main && !before.parentElement.contains(tabs)) before = before.parentElement;
+      if (before === tabs ? actions.nextElementSibling !== lists : actions.nextElementSibling !== before) {
+        before.parentElement.insertBefore(actions, before === tabs && lists.isConnected && lists.parentElement === before.parentElement ? lists : before);
+      }
+      if (lists.nextElementSibling !== tabs) tabs.parentElement.insertBefore(lists, tabs);
     }
-    if (lists.nextElementSibling !== tabs) tabs.parentElement.insertBefore(lists, tabs);
     [].forEach.call(lists.children, function (b) {
-      var on = path.split("/")[2] === b.getAttribute("data-dose-do");
+      var on = list === b.getAttribute("data-dose-do");
       if (on !== b.hasAttribute("aria-current")) b.toggleAttribute("aria-current", on);
     });
+    var name = top.children[1];
+    if (card.secret && !name.querySelector("[data-dose-lock]")) name.insertAdjacentHTML("afterbegin", svg("lock", "data-dose-lock"));
+    if (site.switcher && !name.querySelector("[data-dose-down]")) name.insertAdjacentHTML("beforeend", svg("down", "data-dose-down"));
+  }
 
-    // --- Ce que nos éléments remplacent ---
-    var hide = function (n) { drop(n, main, tabs); };
-    gone(tabs);
-    if (photo) {
-      site.avatar = photo.closest("button,[role=button],a") || photo;
-      var ring = !!(site.avatar.parentElement || site.avatar).querySelector("canvas");
-      head.querySelector("[data-dose-do=avatar]").toggleAttribute("data-dose-ring", ring);
-      if (ring) gone(site.avatar.parentElement);
-      hide(site.avatar);
-    }
-    Object.keys(stats).forEach(function (k) { if (stats[k]) hide(stats[k].node); });
-    hide(edit);
-    named(main, ARCHIVE).concat([].slice.call(main.querySelectorAll("a[href^='/archive/'],a[href*='threads.']"))).forEach(hide);
-    site.top = named(main, NEW)[0] || site.top;
-    above.forEach(function (n) {
-      var text = clean(n.textContent);
-      if (!n.childElementCount && (text === me.toLowerCase() || full && text === clean(full))) return hide(n);
-      // Boutons sans texte : suggestions, Threads, réglages…
-      if (n.matches("button,[role=button],a") && !text && n.querySelector("svg") && !highlight(n)) hide(n);
-      if (n === site.top) hide(n);
-    });
-
-    // L'en-tête du site, hors de la page du profil : il recouvrait le nôtre et laissait un vide.
-    var outside = [gearButton()].concat([].filter.call(document.querySelectorAll("h1,h2,header span,header a,nav span"), function (n) {
+  // L'en-tête du site recouvrait le nôtre et laissait un vide : on le cache, avec sa flèche de retour.
+  function hideHeader(main) {
+    var back = [].filter.call(document.querySelectorAll("svg"), function (n) {
+      return BACK.indexOf(label(n)) >= 0 && !n.closest("[data-dose-ui]") && n.getBoundingClientRect().top < 130;
+    })[0];
+    var inner = back && main.contains(back);
+    var list = [gearButton(), back].concat([].filter.call(document.querySelectorAll("h1,h2,header span,header a,nav span"), function (n) {
       return clean(n.textContent) === me.toLowerCase();
     }));
-    outside.forEach(function (n) {
-      if (!n || main.contains(n) || n.closest("[data-dose-ui],[data-dose-nav],[data-dose-old],[role=dialog]")) return;
+    list.forEach(function (n) {
+      if (!n || main.contains(n) && !(inner && n === back) || n.closest("[data-dose-ui],[data-dose-old],[role=dialog]")) return;
       site.switcher = clean(n.textContent) === me.toLowerCase() && n.closest("button,[role=button],a") || site.switcher;
-      while (n.parentElement && n.parentElement !== document.body && !n.parentElement.contains(main) &&
-             !n.parentElement.contains(oldRow) && n.parentElement.offsetHeight < 160) n = n.parentElement;
+      if (n.closest("[data-dose-gone]")) return;
+      while (n.parentElement && n.parentElement !== document.body && n.parentElement !== main && !n.parentElement.contains(main) &&
+             !n.parentElement.contains(oldRow) && !n.parentElement.querySelector("[data-dose-ui]") && n.parentElement.offsetHeight < 160) n = n.parentElement;
       gone(n);
     });
-
-    var name = top.children[1];
-    if (secret && !name.querySelector("[data-dose-lock]")) {
-      name.insertAdjacentHTML("afterbegin", svg(SHAPES.lock).replace("<svg", "<svg data-dose-lock"));
-    }
-    if (site.switcher && !name.querySelector("[data-dose-down]")) {
-      name.insertAdjacentHTML("beforeend", svg(SHAPES.down).replace("<svg", "<svg data-dose-down"));
-    }
-    lift(top);
   }
   // Le site garde parfois la place de son en-tête : on remonte le nôtre tout en haut.
   function lift(top) {
-    if (document.scrollingElement.scrollTop > 0) return;
+    if (!top || document.scrollingElement.scrollTop > 0) return;
     var margin = parseFloat(top.style.marginTop) || 0;
     var hole = top.getBoundingClientRect().top + scrollY - margin;
     if (hole < 1 || hole > 250) hole = 0;
@@ -1015,7 +1314,9 @@
     return at < 0 ? null : cells[at].querySelector("a,button,[role=button]") || cells[at].querySelector("svg").parentElement;
   }
 
-  function closeSheet() { document.querySelectorAll("[data-dose-sheet]").forEach(function (n) { n.remove(); }); }
+  function closeSheet() {
+    document.querySelectorAll("[data-dose-sheet]").forEach(function (n) { n.remove(); plan(true); });
+  }
   function createSheet() {
     closeSheet();
     var sheet = make("div", { "data-dose-ui": "sheet", "data-dose-sheet": "", role: "dialog", "aria-label": "Créer" });
@@ -1027,23 +1328,45 @@
     box.appendChild(button("new-top", "top", "Story à la une"));
     sheet.appendChild(box);
     document.documentElement.appendChild(sheet);
+    plan(true);
   }
 
-  function pressSite(name) { if (site[name] && site[name].isConnected) site[name].click(); }
+  // Appuie sur le bouton du site. Il n'existe que sur la page du profil : on y revient s'il le faut.
+  function pressSite(name) {
+    if (site[name] && site[name].isConnected) return site[name].click();
+    var home = "/" + me + "/", begin = Date.now();
+    if (location.pathname === home) return;
+    go(home);
+    var timer = setInterval(function () {
+      var ready = site[name] && site[name].isConnected;
+      if (!ready && Date.now() - begin < 4000) return;
+      clearInterval(timer);
+      if (ready) site[name].click();
+    }, 100);
+  }
+  // Ouvre une liste sans quitter le profil. Touchée une deuxième fois, elle revient aux publications.
+  function openList(name, path) {
+    var home = "/" + me + "/";
+    scrollTo(0, 0);
+    go(profileList(location.pathname, me) === name ? home : path);
+  }
   var ACTIONS = {
     create: createSheet,
     "switch": function () { pressSite("switcher"); },
     avatar: function () { // ma story s'il y en a une, sinon en ajouter une
-      if (document.querySelector("[data-dose-ring]")) pressSite("avatar"); else ACTIONS["new-story"]();
+      if (!card.ring) ACTIONS["new-story"]();
+      else if (site.avatar && site.avatar.isConnected) site.avatar.click();
+      else go("/stories/" + me + "/");
     },
+    note: function () { pressSite("note"); },
     posts: function () { if (location.pathname !== "/" + me + "/") go("/" + me + "/"); },
     followers: function () { pressSite("followers"); },
     following: function () { pressSite("following"); },
     edit: function () { go("/accounts/edit/"); },
     people: function () { go("/explore/people/"); },
-    likes: function () { go("/your_activity/interactions/likes/"); },
-    saved: function () { go("/" + me + "/saved/"); },
-    reposts: function () { go("/" + me + "/reposts/"); },
+    likes: function () { openList("likes", LIKES); },
+    saved: function () { openList("saved", "/" + me + "/saved/"); },
+    reposts: function () { openList("reposts", "/" + me + "/reposts/"); },
     gear: function () {
       var gear = gearButton();
       if (gear) gear.click(); else go("/accounts/settings/");
@@ -1068,9 +1391,9 @@
       setTimeout(function () {
         var item = find();
         if (item) return item.click();
-        if (document.querySelector("[role=dialog]")) return;
+        if (document.querySelector("[role=dialog]:not([data-dose-ui])")) return;
         note("Touche « Votre story » en haut de l\u2019accueil pour ajouter une story.");
-        if (location.pathname !== "/") go("/");
+        leave("home", "/");
       }, 450);
     },
     "new-top": function () {
@@ -1100,98 +1423,39 @@
       if (changes === before && location.pathname === path) location.reload();
     }, 1500);
   }
-  function searchPath() { return config.suggestions ? "/explore/search/" : "/explore/"; }
 
-  // Le menu où l'on se trouve, ou "".
-  function currentTab() {
-    var first = function (path) { return path.replace(/^\/u\//, "/").split("/")[1]; };
-    var here = location.pathname;
-    if (here === "/") return "home";
-    if (/^\/explore\//.test(here)) return "search";
-    return ["direct", "reels", "profile"].filter(function (name) {
-      return hrefs[name] && first(hrefs[name]) === first(here);
-    })[0] || "";
+  // Chaque menu a sa propre fenêtre du site, gérée par l'appli. Un lien vers un autre menu y mène.
+  function leave(name, path) {
+    if (tab && tab !== name) send({ type: "open", tab: name, path: path }, true); else go(path);
   }
-
-  // Place la pastille. Sur une page sans menu (une publication…), elle reste où elle était.
-  var tab = 0;
-  function showTab(name) {
-    var link = name && nav.querySelector("[data-dose-tab=" + name + "]");
-    if (!link || link.hasAttribute("aria-current")) return;
-    nav.querySelectorAll("[aria-current]").forEach(function (a) { a.removeAttribute("aria-current"); });
-    link.setAttribute("aria-current", "page");
-    tab = [].indexOf.call(nav.children, link);
-    document.documentElement.style.setProperty("--dose-tab", tab);
-    drawIcons();
-  }
-
-  // Ouvre un menu. Le lien du site est le plus rapide ; sinon on change l'adresse nous-mêmes.
-  function visit(path) {
-    var link = oldRow && oldRow.isConnected && [].find.call(oldRow.querySelectorAll("a[href]"), function (a) {
-      return a.getAttribute("href") === path;
-    });
-    if (link && !/^\/explore\//.test(path)) link.click(); else go(path);
-  }
-
-  // La nouvelle page a-t-elle quelque chose à montrer ?
-  function filled() {
-    var main = document.querySelector("main") || document.body;
-    if ([].some.call(main.querySelectorAll("[role=progressbar]"), function (n) { return n.offsetHeight > 0; })) return false;
-    var seen = 0;
-    var nodes = main.querySelectorAll("img,a,input,h1,h2,[role=button],span");
-    for (var i = 0; i < nodes.length && i < 200 && seen < 4; i++) {
-      var box = nodes[i].getBoundingClientRect();
-      if (box.width > 8 && box.height > 8 && box.top < innerHeight && box.bottom > 0) seen++;
-    }
-    return seen >= 4;
-  }
-  // Appelle `done` dès que la page est prête, au plus tard après `most` ms.
-  function whenReady(start, before, most, done) {
-    var begin = Date.now(), good = 0;
-    var timer = setInterval(function () {
-      good = location.pathname !== start && changes !== before && filled() ? good + 1 : 0;
-      if (good < 3 && Date.now() - begin < most) return;
-      clearInterval(timer);
-      done();
-    }, 40);
-  }
-
-  function slide(way, open) {
-    var root = document.documentElement;
-    var start = location.pathname, before = changes;
-    root.setAttribute("data-dose-move", "");
-    var move = document.startViewTransition(open);
-    move.updateCallbackDone.catch(function () {});
-    move.ready.then(function () {
-      var animate = function (name, from, to) {
-        var a = root.animate([{ transform: "translateX(" + from + "%)" }, { transform: "translateX(" + to + "%)" }],
-          { duration: matchMedia("(prefers-reduced-motion:reduce)").matches ? 1 : 340, fill: "both",
-            easing: "cubic-bezier(.25,.9,.3,1)", pseudoElement: "::view-transition-" + name + "(root)" });
-        a.pause(); // l'ancienne page reste affichée en attendant
-        return a;
-      };
-      var both = [animate("old", 0, way * -100), animate("new", way * 100, 0)];
-      whenReady(start, before, 1500, function () { both.forEach(function (a) { a.play(); }); });
-    }).catch(function () { /* transition passée : la page change quand même */ });
-    var end = function () { root.removeAttribute("data-dose-move"); };
-    move.finished.then(end, end);
-  }
-
   document.addEventListener("click", function (e) {
-    var link = e.target.closest && e.target.closest("[data-dose-tab]");
+    var link = e.target.closest && e.target.closest("a[href]");
     if (!link) return;
+    var path = link.getAttribute("href");
+    if (link.hasAttribute("data-dose-search")) {
+      e.preventDefault();
+      e.stopPropagation();
+      return go(path);
+    }
+    var name = tab && !link.closest("[data-dose-old]") && menuOf(path, me);
+    if (!name || name === tab) return;
     e.preventDefault();
     e.stopPropagation();
-    var name = link.getAttribute("data-dose-tab"), path = link.getAttribute("href");
-    if (location.pathname === path) { scrollTo({ top: 0, behavior: "smooth" }); return; }
-    var from = tab, same = currentTab() === name;
-    showTab(name);
-    var open = function () { visit(path); };
-    if (same || !document.startViewTransition || document.hidden) return open();
-    slide(tab >= from ? 1 : -1, open);
+    leave(name, path);
   }, true);
+  // Le site a ouvert lui-même un autre menu : on l'ouvre dans sa fenêtre, et celle-ci revient où elle était.
+  function stray(path) {
+    var name = tab && me && menuOf(path, me);
+    if (!name || name === tab || !lastPath) return false;
+    leave(name, path);
+    history.back();
+    setTimeout(function () { if (menuOf(location.pathname, me) === name) go(rootPath(), true); }, 700);
+    return true;
+  }
+  function rootPath() {
+    return tab === "direct" ? "/direct/inbox/" : tab === "profile" ? "/" + me + "/" : tab === "reels" ? "/reels/" : "/";
+  }
 
-  var wasMine = false;
   function check() {
     var root = document.documentElement;
     if (!root) return;
@@ -1199,50 +1463,77 @@
 
     var path = location.pathname;
     var id = reelId(path);
-    if (path !== lastPath) {
-      lastPath = path;
-      movedAt = Date.now();
-      settled = false;
-      dirty = everything = true;
-      closeSheet();
-      shrink(false);
-    }
+    var moved = path !== lastPath;
     var target = redirect(path, config, firstReel);
     if (target) {
       if (path.indexOf("/explore") === 0) go(target, true);
       else if (target !== path) location.replace(target);
       return;
     }
+    if (moved && stray(path)) return;
+    if (moved) {
+      lastPath = path;
+      movedAt = Date.now();
+      dirty = everything = stale = true;
+      closeSheet();
+    }
     firstReel = id;
-    if (!settled && Date.now() - movedAt > 1200) settled = dirty = true;
-
     if (dirty) {
       dirty = false;
-      scan();
-      profile();
-      typing();
+      scan(path);
+      profile(path);
+      chat(path);
     }
-    if (nav) showNav();
-    if (mine()) {
-      shrink(true);
-      var top = document.querySelector("[data-dose-top]");
-      if (top) lift(top);
-    } else if (wasMine) shrink(false);
-    wasMine = mine();
     videos();
-    var page = {
-      type: "page", path: path, reel: !!id,
+    // Sans barre du site, un champ de mot de passe veut dire que personne n'est connecté.
+    var login = !oldRow && /^\/(accounts\/login\/?)?$/.test(path) && !!document.querySelector("input[type=password]");
+    send({
+      type: "page", path: path, reel: !!id, login: login, bar: !login && barShown(path), search: !login && searchMissing(path),
       noVideo: !!id && !config.videosLeft && !document.querySelector("video[data-dose-ok]")
-    };
-    var key = JSON.stringify(page);
-    if (key !== lastPage) {
-      lastPage = key;
-      send(page);
-    }
+    });
   }
 
+  // Un passage par image au plus quand une page ou une publication arrive, cinq par seconde sinon.
+  var timer = 0, frame = 0, ranAt = 0;
+  function run() {
+    clearTimeout(timer);
+    cancelAnimationFrame(frame);
+    timer = frame = 0;
+    check();
+    ranAt = performance.now();
+  }
+  function plan(now) {
+    if (now) { if (!frame) frame = requestAnimationFrame(run); } else if (!timer && !frame) {
+      timer = setTimeout(run, Math.max(16, 200 - (performance.now() - ranAt)));
+    }
+  }
+  ["pushState", "replaceState"].forEach(function (name) {
+    var real = history[name];
+    history[name] = function () {
+      var result = real.apply(this, arguments);
+      plan(true);
+      return result;
+    };
+  });
+  addEventListener("popstate", function () { plan(true); });
+  document.addEventListener("load", function (e) { // une photo de la conversation vient d'arriver
+    if (room.id && e.target.tagName === "IMG") { dirty = true; plan(); }
+  }, true);
+
   window.__dose = {
-    keyboard: function (open) { keyboard = open; if (nav) showNav(); },
+    go: go,
+    wear: wear,
+    search: function () { go(searchPath()); },
+    keyboard: function (open) {
+      keyboard = open;
+      var list = room.list, stay = list && atBottom(list);
+      if (stay) [0, 120, 320].forEach(function (ms) { setTimeout(function () { toBottom(list); }, ms); });
+      check();
+    },
+    // Le menu où l'on est déjà est touché : haut de la page, ou retour à sa première page.
+    top: function () {
+      if (menuOf(location.pathname, me) === tab) scrollTo({ top: 0, behavior: "smooth" }); else go(rootPath());
+    },
     apply: function (next) {
       config = next;
       dirty = everything = true;
@@ -1252,17 +1543,31 @@
     }
   };
 
+  function after(lists, node) {
+    return !!(lists.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING) || node !== lists.parentElement && node.contains(lists) && node.tagName !== "MAIN";
+  }
   new MutationObserver(function (records) {
-    dirty = true;
-    changes += records.length;
+    var now = false, lists = null, searched = false;
     records.forEach(function (record) {
       var node = record.target.nodeType === 1 ? record.target : record.target.parentElement;
+      if (node && node.closest("[data-dose-ui]")) return;
+      var added = [].filter.call(record.addedNodes, function (n) { return n.nodeType === 1; });
+      if (added.length && added.every(function (n) { return n.hasAttribute("data-dose-ui") || n.hasAttribute("data-dose-own") || n === style; })) return;
+      changes++;
+      dirty = true;
       var post = node && node.closest("article");
       if (post) touched.add(post);
+      if (!now) now = added.some(function (n) { return n.matches("article,main") || !!n.querySelector("article,main,[role=tablist]"); });
+      if (!stale || !now) {
+        if (!searched) { searched = true; lists = document.querySelector("[data-dose-lists]"); }
+        // Sur le profil, seul ce qui change au-dessus des listes demande de tout relire.
+        if (lists && !after(lists, added[0] || record.previousSibling || record.nextSibling || node)) stale = now = true;
+      }
     });
-  })
-    .observe(document, { childList: true, subtree: true, characterData: true });
+    if (now) stale = true;
+    if (dirty) plan(now);
+  }).observe(document, { childList: true, subtree: true });
   paint();
   check();
-  setInterval(check, 300);
+  setInterval(check, 1000); // les pages en attente n'ont pas d'image à dessiner
 })();

@@ -66,12 +66,13 @@ struct DoseLevel: View {
 struct MainButton: ButtonStyle {
     var wide = true
     var filled = true
+    var narrow = false
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.body.weight(.semibold))
             .foregroundColor(filled ? .ink : .white)
-            .padding(.horizontal, 24)
+            .padding(.horizontal, narrow ? 4 : 24)
             .frame(maxWidth: wide ? .infinity : nil, minHeight: 50)
             .background(filled ? Color.sun : Color.clear, in: Capsule())
             .overlay { if !filled { Capsule().stroke(Color.mist, lineWidth: 2) } }
@@ -121,8 +122,8 @@ struct WelcomeView: View {
                   text: "Choisis un mode pour commencer. Tout se change ensuite dans les réglages.") {
             ForEach(Preset.allCases) { preset in
                 Button { choice = preset } label: {
-                    HStack(alignment: .firstTextBaseline, spacing: 14) {
-                        Image(systemName: choice == preset ? "checkmark.circle.fill" : "circle")
+                    HStack(alignment: .top, spacing: 14) {
+                        Icon(name: choice == preset ? "check-circle-fill" : "circle")
                             .foregroundColor(choice == preset ? .sun : .mist)
                         VStack(alignment: .leading, spacing: 3) {
                             Text(preset.name).font(.title3.weight(.semibold))
@@ -150,6 +151,7 @@ struct WelcomeView: View {
 struct GateView: View {
     @EnvironmentObject private var store: Store
     @EnvironmentObject private var browser: Browser
+    @State private var choosing = false
     let gate: Gate
 
     private var title: String {
@@ -179,11 +181,23 @@ struct GateView: View {
             } else if store.options.messagesAlways {
                 Button("Ouvrir mes messages") { browser.openMessages() }.buttonStyle(MainButton())
             }
-            if gate == .time, store.options.extra, !store.today.extra {
-                Button("5 minutes de plus") { store.takeExtra() }.buttonStyle(MainButton(filled: false))
-                Text("Une seule rallonge par jour").font(.subheadline).foregroundColor(.mist)
-                    .frame(maxWidth: .infinity)
+            if gate == .time, store.options.extra { ignore }
+        }
+    }
+
+    @ViewBuilder private var ignore: some View {
+        if choosing {
+            Text("Encore combien de temps ?").font(.headline).padding(.top, 10)
+            HStack(spacing: 10) {
+                ForEach([(5, "5 min"), (15, "15 min"), (60, "1 h")], id: \.0) { minutes, name in
+                    Button(name) { store.ignoreLimit(minutes: minutes) }
+                        .buttonStyle(MainButton(filled: false, narrow: true))
+                        .accessibilityLabel(minutes == 60 ? "1 heure" : "\(minutes) minutes")
+                }
             }
+        } else {
+            Button("Ignorer la limite") { withAnimation(.easeOut(duration: 0.2)) { choosing = true } }
+                .buttonStyle(MainButton(filled: false))
         }
     }
 }

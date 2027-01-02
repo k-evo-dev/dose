@@ -23,8 +23,9 @@ jobs:
           echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
       - run: xcodegen generate
       - run: >
-          xcodebuild -project Dose.xcodeproj -scheme Dose -configuration Release
-          -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+          bash .github/xcode.sh -project Dose.xcodeproj -scheme Dose -configuration Release
+          -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO
+          MARKETING_VERSION=1.0.${{ github.run_number }} build
       - run: |
           mkdir Payload
           cp -R build/Build/Products/Release-iphoneos/Dose.app Payload/
@@ -34,7 +35,7 @@ jobs:
           name: Dose-iPhone
           path: Dose.ipa
 
-  # Ouvre l'appli sur un iPhone virtuel et prend des captures d'écran.
+  # Un doigt virtuel essaie l'appli sur un iPhone 14 (voir Essais/Essais.swift) et prend des captures d'écran.
   essai:
     runs-on: macos-26-intel
     steps:
@@ -46,44 +47,34 @@ jobs:
           unzip -q "$RUNNER_TEMP/x.zip" -d "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
       - run: xcodegen generate
-      - run: >
-          xcodebuild -project Dose.xcodeproj -scheme Dose -configuration Debug
-          -sdk iphonesimulator -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
-      - name: Ouvrir l'appli
-        timeout-minutes: 35
+      - name: Préparer un iPhone 14 virtuel
         run: |
-          mkdir captures
-          ID=$(xcrun simctl list devices available | grep -E "iPhone" | head -1 | grep -oE "[0-9A-F-]{36}")
+          # Le clavier de l'iPhone doit s'afficher, comme sur un vrai.
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+          ID=$(xcrun simctl create "Dose 14" "iPhone 14")
+          echo "ID=$ID" >> "$GITHUB_ENV"
           xcrun simctl bootstatus "$ID" -b
-          xcrun simctl install "$ID" build/Build/Products/Debug-iphonesimulator/Dose.app
-          photo() { sleep "$2"; xcrun simctl io "$ID" screenshot "captures/$1.png"; }
-          ouverte() { xcrun simctl spawn "$ID" launchctl list | grep org.dose.app; }
-          # Toujours midi pour l'appli, sinon le blocage de nuit cache tout.
-          export SIMCTL_CHILD_TZ=$(printf 'Etc/GMT%+d' $((10#$(date -u +%H) - 12)))
-          xcrun simctl launch "$ID" org.dose.app
-          photo 1-accueil 60
-          ouverte
-          xcrun simctl terminate "$ID" org.dose.app
-          xcrun simctl spawn "$ID" defaults write org.dose.app welcomed -bool true
-          xcrun simctl launch "$ID" org.dose.app
-          photo 2-instagram 60
-          ouverte
-          # Un faux compte connecté, pour voir le profil, les messages et la transition.
-          export SIMCTL_CHILD_DOSE_ESSAI="$PWD/Web/essai.html"
-          essai() {
-            xcrun simctl terminate "$ID" org.dose.app || true
-            SIMCTL_CHILD_DOSE_ACTION="$2" xcrun simctl launch "$ID" org.dose.app
-            photo "$1" 50
-            ouverte
-          }
-          essai 3-fil "scrollTo(0,500)"
-          essai 4-profil "document.querySelector('[data-dose-tab=profile]').click()"
-          essai 5-creer "document.querySelector('[data-dose-tab=profile]').click();setTimeout(()=>document.querySelector('[data-dose-do=create]').click(),6000)"
-          SIMCTL_CHILD_DOSE_CLAVIER=1 essai 7-clavier "history.pushState({},'','/direct/t/1/');dispatchEvent(new PopStateEvent('popstate'))"
-          xcrun simctl io "$ID" recordVideo --codec h264 --force captures/transition.mp4 &
-          FILM=$!
-          essai 6-messages "document.querySelector('[data-dose-tab=direct]').click()"
-          kill -INT $FILM && wait $FILM || true
+          xcrun simctl spawn "$ID" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
+      - name: Essayer l'appli
+        timeout-minutes: 50
+        run: >
+          bash .github/xcode.sh test -project Dose.xcodeproj -scheme Dose -destination "id=$ID"
+          -derivedDataPath build -resultBundlePath essai.xcresult -parallel-testing-enabled NO
+          CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO
+      - name: Ranger les captures
+        if: always()
+        run: |
+          xcrun xcresulttool export attachments --path essai.xcresult --output-path brut
+          python3 - <<'FIN'
+          import json, os, re, shutil
+          os.makedirs("captures/autres", exist_ok=True)
+          for test in json.load(open("brut/manifest.json")):
+              for piece in test["attachments"]:
+                  name = re.sub(r"_\d+_[0-9A-Fa-f-]{36}", "", piece["suggestedHumanReadableName"])
+                  folder = "captures" if re.match(r"\d+-.*\.png$", name) else "captures/autres"
+                  shutil.copy(os.path.join("brut", piece["exportedFileName"]), os.path.join(folder, name))
+          print(sorted(os.listdir("captures")))
+          FIN
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -112,8 +103,8 @@ jobs:
           Télécharge `Dose.ipa` ci-dessous, puis installe-le sur ton iPhone avec Sideloadly ou AltStore.
           Les étapes sont dans le [README](https://github.com/${{ github.repository }}#installer-sur-iphone).
 
-          Avant d'être publiée, cette version a été ouverte automatiquement sur un iPhone virtuel.
-          Les filtres n'ont pas encore été essayés sur un compte connecté.
+          Avant d'être publiée, cette version a été essayée automatiquement sur un iPhone 14 virtuel,
+          avec un faux compte : menus, messages, clavier et limite de temps.
           Dose Insta n'est pas liée à Instagram ni à Meta.
           FIN
-          gh release create "$TAG" Dose.ipa *.png transition.mp4 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Dose Insta ${TAG#v}" --notes-file notes.md --latest
+          gh release create "$TAG" Dose.ipa *.png --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Dose Insta ${TAG#v}" --notes-file notes.md --latest
