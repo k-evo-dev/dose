@@ -47,7 +47,7 @@ final class Essais: XCTestCase {
     }
 
     private func gone(_ element: XCUIElement, _ what: String) {
-        let hidden = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false OR isHittable == false"), object: element)
+        let hidden = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: element)
         XCTAssertEqual(XCTWaiter().wait(for: [hidden], timeout: 15), .completed, what)
     }
 
@@ -86,7 +86,9 @@ final class Essais: XCTestCase {
         sleep(1)
         photo("19-contacts")
         XCTAssertTrue(profile.isHittable, "pas de barre du bas dans les contacts")
-        page.buttons["Retour"].firstMatch.tap()
+        text("Retour").tap()
+        sleep(3)
+        photo("20-retour")
         see(page.buttons["Modifier"], "retour au profil", within: 10)
         XCTAssertTrue(profile.isSelected, "le retour change de menu")
         home.tap()

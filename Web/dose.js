@@ -268,6 +268,8 @@
     "[data-dose-look=theirs] [data-dose-bubble=theirs],[data-dose-look=theirs] [data-dose-bubble=theirs] *{color:var(--dose-theirs-ink)!important}" +
     "[data-dose-walled] [data-dose-wall]{background:var(--dose-wall) center/cover no-repeat!important}" +
     "[data-dose-walled] [data-dose-clear]{background:transparent!important}" +
+    // Le site arrondit ses bulles avec un contour de la couleur de son fond : sur un autre fond, il se voit.
+    "[data-dose-walled] [data-dose-bubble],[data-dose-walled] [data-dose-wall] [role=presentation]{outline-color:transparent!important}" +
     "[data-dose-photo]{width:var(--dose-w)!important;height:var(--dose-h)!important;max-width:none!important;max-height:none!important;" +
       "min-width:0!important;min-height:0!important;padding:0!important}img[data-dose-photo]{object-fit:cover}" +
     "[data-dose-typing]{position:relative;overflow:hidden;border-radius:18px}[data-dose-typing]::after{content:'';" +
@@ -417,7 +419,7 @@
   }
   // Une page sans flèche de retour : l'appli en montre une.
   function needsBack(path) {
-    return !!(tab && me) && !menuOf(path, me) && profileList(path, me) === null && !chatId(path) && !reelId(path) &&
+    return !!(tab && me) && !menuOf(path, me) && profileList(path, me) === null && !reelId(path) &&
       !/^\/(stories|create|challenge|auth_platform)\//.test(path) && Date.now() - movedAt > 600 && !backIcons().length;
   }
 
@@ -459,9 +461,21 @@
     return path === "/" && !!me && Date.now() - movedAt > 2500 && !document.querySelector("[data-dose-search]");
   }
 
+  // Bandeau « Utiliser l'application », collé en bas de l'écran.
+  var banner = null;
+  function hideBanner() {
+    if (banner && banner.isConnected) return;
+    var press = [].filter.call(document.querySelectorAll("button"), function (b) {
+      return !b.closest("article,[data-dose-ui]") && /^(utiliser l.application|ouvrir l.application|use the app|open app)$/.test(clean(b.textContent));
+    })[0];
+    for (banner = press || null; banner && getComputedStyle(banner).position !== "fixed"; banner = banner.parentElement);
+    if (banner && banner.offsetHeight < 90) banner.setAttribute("data-dose-banner", ""); else banner = null;
+  }
+
   function scan(path) {
     learn();
     topIcons(path);
+    hideBanner();
     var home = path === "/";
     var posts = document.querySelectorAll("article");
     posts.forEach(function (post) {
@@ -553,6 +567,16 @@
       });
     }, true);
   });
+  // Le cube qui tourne entre deux personnes (350 ms) est lancé par animate(), sans aucun évènement.
+  // La vidéo suivante, déjà prête, n'attend que sa fin pour démarrer.
+  var animate = Element.prototype.animate;
+  if (animate) Element.prototype.animate = function (frames, options) {
+    var time = typeof options === "number" ? options : options && options.duration;
+    if (time >= 200 && time <= 1500 && /^\/stories\//.test(location.pathname) && this.offsetWidth > innerWidth * 0.5 && this.offsetHeight > 150) {
+      options = typeof options === "number" ? 90 : Object.assign({}, options, { duration: 90 });
+    }
+    return animate.call(this, frames, options);
+  };
 
   // --- Vidéos plein cadre : pas de bandes sur les côtés ---
 
@@ -761,7 +785,12 @@
 
   // La zone qui défile et contient les messages, sans la ligne où l'on écrit.
   function findList() {
-    if (room.list && room.list.isConnected) return room.list;
+    // Le site garde la liste des discussions, cachée, sous la conversation : elle ne compte pas.
+    if (room.list && room.list.isConnected && room.list.clientHeight > 60) return room.list;
+    room.list = null;
+    // Tant que la conversation charge, la ligne où l'on écrit n'existe pas, et la liste d'avant est encore dessous.
+    var line = [].some.call(document.querySelectorAll("textarea,[contenteditable=true],[role=textbox]"), function (n) { return n.offsetWidth > 0; });
+    if (!line && Date.now() - movedAt < 6000) return null;
     var found = null;
     var inside = document.querySelector("main") ? "main div,main section,main ul" : "div,section,ul";
     [].filter.call(document.querySelectorAll(inside), function (n) {
@@ -915,7 +944,7 @@
     }
     if (/^\/(u\/)?direct\//.test(path)) french(document.querySelector("main") || document.body);
     if (!id) return;
-    var zone = findList() || document.querySelector("main") || document.body;
+    var zone = findList();
     if (!zone) return;
     paper(zone);
     var stay = room.list && atBottom(room.list);
@@ -1039,7 +1068,10 @@
   var BACK = ["retour", "back", "précédent"];
 
   var PROFILE =
-    "[data-dose-gone]{display:none!important}" +
+    "[data-dose-gone],[data-dose-banner]{display:none!important}" +
+    // Vignettes des J'aime : le site les laisse étroites, avec du noir autour.
+    "[data-dose-mine] main [role=button]:has(>img[style*='object-fit: cover'])," +
+      "[data-dose-mine] main [role=button]>img[style*='object-fit: cover']{width:100%!important}" +
     "[data-dose-ui=profile]{box-sizing:border-box;width:100vw;margin-left:calc(50% - 50vw);flex:none;display:flex;align-items:center;" +
       "color:rgb(var(--ig-primary-text));font-family:-apple-system,system-ui,sans-serif}" +
     "[data-dose-ui] svg{width:25px;height:25px;flex:none}" +
@@ -1505,6 +1537,7 @@
       return a.getAttribute("href") === path && !a.hasAttribute("data-dose-search") && !a.closest("[data-dose-ui],article,[role=dialog]");
     })[0];
   }
+  var announcing = false; // c'est nous qui annonçons l'adresse, pas un vrai retour
   var going = 0; // moment où l'on a demandé une page : c'est alors go() qui vérifie qu'elle s'affiche
   function go(path, replace, then) {
     if (plain(path) === location.pathname) return scrollTo(0, 0);
@@ -1513,32 +1546,42 @@
     going = Date.now();
     if (link) link.click(); else {
       history[replace ? "replaceState" : "pushState"]({}, "", path);
+      announcing = true;
       dispatchEvent(new PopStateEvent("popstate", { state: {} }));
+      announcing = false;
     }
     arrive(before, function (shown) {
       going = 0;
       if (!shown) { if (location.pathname === plain(path)) location.reload(); else location.assign(path); } else if (then) then();
-    });
+    }, link ? 12000 : 6000);
   }
   // Ce qui change forcément quand le site affiche une autre page.
   var inMain = 0;
   function pageStamp() {
     var main = document.querySelector("main");
-    return { main: main, first: main && main.firstElementChild, count: inMain, path: location.pathname };
+    return { main: main, first: main && main.firstElementChild, count: inMain, path: location.pathname, spots: main ? null : spots() };
+  }
+  // Les messages n'ont pas de balise main, et le site y montre ou cache des blocs déjà là : on regarde ce qui est à l'écran.
+  function spots() {
+    return [0.1, 0.3, 0.5, 0.7, 0.93].map(function (y) { return document.elementFromPoint(innerWidth * 0.5, innerHeight * y); });
   }
   function changedSince(old) {
     var main = document.querySelector("main");
+    if (!main && old.spots) {
+      return location.pathname !== old.path && spots().filter(function (n, i) { return n !== old.spots[i]; }).length > 1;
+    }
     return !!main && location.pathname !== old.path && (main !== old.main || main.firstElementChild !== old.first || inMain - old.count > 2);
   }
   var waiting = 0;
-  function arrive(before, done) {
+  // `patience` : au bout de ce temps, le site n'a rien affiché. Recharger trop tôt relance tout de zéro : plus lent encore.
+  function arrive(before, done, patience) {
     var turn = ++waiting, begin = Date.now();
     var wheel = null;
     (function look() {
       if (turn !== waiting) { if (wheel) wheel.remove(); return; }
       var shown = changedSince(before), late = Date.now() - begin;
       if (!shown && late > 250 && !wheel) document.documentElement.appendChild(wheel = make("div", { "data-dose-wait": "", "data-dose-own": "" }));
-      if (!shown && late < 2500) return setTimeout(look, 40);
+      if (!shown && late < (patience || 2500)) return setTimeout(look, 40);
       if (wheel) wheel.remove();
       send({ type: "arrived" }, true);
       if (done) done(shown);
@@ -1552,7 +1595,7 @@
     var before = pageStamp();
     send({ type: "turn", way: -1 }, true);
     history.back();
-    arrive(before, function (shown) { if (!shown && location.pathname !== before.path) location.reload(); });
+    arrive(before, function (shown) { if (!shown && location.pathname !== before.path) location.reload(); }, 12000);
   }
   document.addEventListener("click", function (e) {
     if (!tab || !e.isTrusted || !e.target.closest || /^\/(stories|create|accounts\/(login|password|signup|emailsignup))\//.test(location.pathname)) return;
@@ -1560,7 +1603,7 @@
     var icon = pressed && pressed.querySelector("svg");
     if (!icon || e.target.closest("[role=dialog],[data-dose-ui]") || backIcons().indexOf(icon) < 0) return;
     e.preventDefault();
-    e.stopPropagation();
+    e.stopImmediatePropagation(); // c'est un lien vers l'accueil : la règle suivante changerait de menu
     back();
   }, true);
 
@@ -1625,6 +1668,8 @@
       closeSheet();
     }
     firstReel = id;
+    // La zone de messages choisie vient d'être cachée par le site : on cherche la bonne.
+    if (room.id && (!room.list || room.list.clientHeight < 60)) dirty = true;
     if (dirty) {
       dirty = false;
       if (Date.now() - movedAt < 3000) stale = true; // le site pose encore son en-tête
@@ -1671,7 +1716,7 @@
         depth++;
         if (slides(path)) {
           send({ type: "turn", way: 1 }, true);
-          if (Date.now() - going > 2500) arrive(pageStamp());
+          if (Date.now() - going > 12000) arrive(pageStamp());
         }
       }
       var result = real.apply(this, arguments);
@@ -1679,7 +1724,7 @@
       return result;
     };
   });
-  addEventListener("popstate", function (e) { if (e.isTrusted) depth = Math.max(0, depth - 1); plan(true); });
+  addEventListener("popstate", function (e) { if (!announcing) depth = Math.max(0, depth - 1); plan(true); });
   document.addEventListener("load", function (e) { // une photo de la conversation vient d'arriver
     if (room.id && e.target.tagName === "IMG") { dirty = true; plan(); }
   }, true);
