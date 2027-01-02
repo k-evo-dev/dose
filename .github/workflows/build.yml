@@ -55,14 +55,32 @@ jobs:
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
           ID=$(xcrun simctl create "Dose 14" "iPhone 14")
           echo "ID=$ID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$ID"
+      - run: >
+          bash .github/xcode.sh build-for-testing -project Dose.xcodeproj -scheme Dose -destination "id=$ID"
+          -derivedDataPath build CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO
+      - name: Attendre que l'iPhone virtuel soit calme
+        run: |
           xcrun simctl bootstatus "$ID" -b
           xcrun simctl spawn "$ID" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
+          for tour in $(seq 40); do
+            charge=$(sysctl -n vm.loadavg | tr ',' '.' | awk '{print int($2)}')
+            echo "charge : $charge"
+            if [ "$charge" -lt 4 ]; then break; fi
+            sleep 10
+          done
       - name: Essayer l'appli
-        timeout-minutes: 50
-        run: >
-          bash .github/xcode.sh test -project Dose.xcodeproj -scheme Dose -destination "id=$ID"
-          -derivedDataPath build -resultBundlePath essai.xcresult -parallel-testing-enabled NO
-          CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO
+        timeout-minutes: 60
+        run: |
+          # On ne recommence que si c'est l'iPhone virtuel qui n'a pas répondu, pas si l'appli a un défaut.
+          for tour in 1 2 3; do
+            rm -rf essai.xcresult
+            if bash .github/xcode.sh test-without-building -project Dose.xcodeproj -scheme Dose -destination "id=$ID" \
+              -derivedDataPath build -resultBundlePath essai.xcresult -parallel-testing-enabled NO; then exit 0; fi
+            grep -qE "loading Accessibility|failed to initialize for UI testing|requesting screenshot" xcode.log || exit 1
+            sleep 30
+          done
+          exit 1
       - name: Ranger les captures
         if: always()
         run: |
@@ -81,6 +99,7 @@ jobs:
         if: always()
         run: |
           cd captures
+          if [ -z "$(ls)" ]; then exit 0; fi
           git init -q -b captures
           git add .
           git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "Captures de l'essai ${{ github.run_number }}"
