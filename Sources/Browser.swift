@@ -198,7 +198,8 @@ final class Browser: NSObject, ObservableObject {
         publish(page)
         #if DEBUG
         if let html = Browser.trial {
-            page.view.loadHTMLString(html, baseURL: url)
+            // Pas loadHTMLString : WebKit n'y garde pas d'historique, et « retour » n'y ferait rien.
+            page.view.loadSimulatedRequest(URLRequest(url: url), responseHTML: html)
             return
         }
         #endif

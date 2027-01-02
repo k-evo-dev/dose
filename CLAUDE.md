@@ -23,6 +23,7 @@ réglables. Gratuite et open source, sans aucun coût pour le développeur ni le
 - `Essais/Essais.swift` : essai automatique qui touche l'écran d'un iPhone 14 virtuel, avec le faux compte `Web/essai.html`.
 - `project.yml` (XcodeGen), `.github/workflows/build.yml` et `.github/xcode.sh` (fabrication sur GitHub).
 - Branche `captures` : captures du dernier essai, remplacées à chaque fois, même s'il échoue. Les erreurs et les « MESURE » sont dans le résumé public.
+  Le faux site s'y charge avec `loadSimulatedRequest` : avec `loadHTMLString`, WebKit ne garde pas d'historique et « retour » ne fait rien.
 - `apercu/dose.html` : maquettes (`?vue=reglages`, `?vue=limites`, `?vue=icone` pour refaire le logo).
 
 ### Entre dose.js et l'appli

@@ -144,13 +144,13 @@ struct MainView: View {
     /// À la hauteur de la vraie appli : un peu dans la zone du trait, en bas des iPhone sans bouton.
     private var bottomBar: some View {
         GeometryReader { geo in
-            GlassBar()
-                .padding(.bottom, geo.safeAreaInsets.bottom > 0 ? -12 : 10)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                .opacity(bar ? 1 : 0)
-                .allowsHitTesting(bar)
-                .accessibilityHidden(!bar)
-                .animation(.easeOut(duration: 0.15), value: bar)
+            ZStack(alignment: .bottom) {
+                Color.clear.allowsHitTesting(false)
+                // Retirée, et non rendue transparente : ses boutons invisibles restaient lus par VoiceOver.
+                if bar { GlassBar().transition(.opacity) }
+            }
+            .padding(.bottom, geo.safeAreaInsets.bottom > 0 ? -12 : 10)
+            .animation(.easeOut(duration: 0.15), value: bar)
         }
     }
 

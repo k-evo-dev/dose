@@ -1596,6 +1596,14 @@
     send({ type: "turn", way: -1 }, true);
     history.back();
     arrive(before, function (shown) { if (!shown && location.pathname !== before.path) location.reload(); }, 12000);
+    // L'historique n'a pas bougé : plutôt la première page du menu qu'un rond qui tourne.
+    var turn = waiting;
+    setTimeout(function () {
+      if (turn !== waiting || location.pathname !== before.path || changedSince(before)) return;
+      waiting++;
+      depth = 0;
+      go(rootPath());
+    }, 2500);
   }
   document.addEventListener("click", function (e) {
     if (!tab || !e.isTrusted || !e.target.closest || /^\/(stories|create|accounts\/(login|password|signup|emailsignup))\//.test(location.pathname)) return;
