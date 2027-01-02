@@ -100,11 +100,11 @@ struct SettingsView: View {
                 DatePicker("De", selection: time(\.nightStart), displayedComponents: .hourAndMinute)
                 DatePicker("À", selection: time(\.nightEnd), displayedComponents: .hourAndMinute)
             }
-            Toggle("Messages toujours ouverts", isOn: $store.options.messagesAlways)
+            Toggle("Garder l’accès aux messages", isOn: $store.options.messagesAlways)
         } header: {
             Text("Nuit et messages")
         } footer: {
-            Text("Les messages restent ouverts la nuit et après la limite. Leur temps n’est pas compté.")
+            Text("La nuit et après la limite, un bouton permet encore d’ouvrir tes messages. Le temps passé dedans compte dans ta limite.")
         }
     }
 

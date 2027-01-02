@@ -25,7 +25,6 @@ final class Browser: NSObject, ObservableObject {
     @Published private(set) var unread = ""
     /// Hauteur prise par le clavier : la page s'arrête juste au-dessus.
     @Published private(set) var keyboard: CGFloat = 0
-    @Published private(set) var progress = 1.0
     @Published private(set) var loading = false
     @Published private(set) var failed = false
 
@@ -79,17 +78,16 @@ final class Browser: NSObject, ObservableObject {
         page.view.uiDelegate = self
         page.refresh.addTarget(self, action: #selector(pulled), for: .valueChanged)
         page.install(["window.__doseConfig = \(settings);", script])
-        page.view.publisher(for: \.estimatedProgress)
-            .sink { [weak self, weak page] value in
-                if let self, let page, page.tab == self.tab { self.progress = value }
-            }
-            .store(in: &page.watchers)
         page.view.publisher(for: \.isLoading)
             .sink { [weak self, weak page] value in
                 guard let self, let page else { return }
                 if page.tab == self.tab { self.loading = value }
                 if !value {
                     page.refresh.endRefreshing()
+                    if page.view.url != nil, !page.state.ready {
+                        page.state.ready = true
+                        self.publish(page)
+                    }
                     self.loaded(page)
                 }
             }
@@ -121,7 +119,6 @@ final class Browser: NSObject, ObservableObject {
         old.leave()
         tab = next
         publish(new)
-        progress = new.view.estimatedProgress
         loading = new.view.isLoading
         stage.show(new.box, way: way)
         new.enter()
@@ -141,13 +138,19 @@ final class Browser: NSObject, ObservableObject {
     private func loaded(_ page: Page) {
         guard roomy, page.view.url != nil, !me.isEmpty else { return }
         for next in [Tab.direct, .profile] where pages[next] == nil && !warmed.contains(next) {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.warm(next) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in self?.warm(next) }
             return
         }
     }
 
     private func warm(_ next: Tab) {
         guard pages[next] == nil, !me.isEmpty, !paused, !now.signingIn else { return }
+        // Jamais pendant que le doigt fait défiler : préparer une page demande beaucoup à l'iPhone.
+        let scroll = current.view.scrollView
+        if scroll.isDragging || scroll.isDecelerating {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.warm(next) }
+            return
+        }
         warmed.insert(next)
         let page = site(next)
         page.view.setAllMediaPlaybackSuspended(true)
@@ -222,7 +225,11 @@ final class Browser: NSObject, ObservableObject {
     }
 
     func back() {
-        if current.view.canGoBack { current.view.goBack() } else { current.go(tab.root(me)) }
+        if me.isEmpty || !Browser.isInstagram(current.view.url ?? Browser.url("/")) {
+            if current.view.canGoBack { current.view.goBack() } else { openHome() }
+        } else {
+            current.run("back()")
+        }
     }
 
     func reload() {
@@ -303,9 +310,15 @@ extension Browser: WKScriptMessageHandler {
             page.state.bar = flag("bar")
             page.state.search = flag("search")
             page.state.login = flag("login")
+            page.state.back = flag("back")
+            page.state.ready = page.state.ready || flag("ready")
             page.settle()
             publish(page)
             if page.state.signingIn, page.tab == tab, !me.isEmpty, page.state.login { signedOut() }
+        case "turn":
+            if page.tab == tab { page.turn(body["way"] as? Int == -1 ? -1 : 1) }
+        case "arrived":
+            page.arrived()
         case "chat":
             page.state.chat = text("id")
             page.state.person = text("name")
@@ -359,7 +372,9 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         page.failed = false
         // Sur Instagram, c'est dose.js qui donne l'adresse. Ailleurs (Facebook), elle vient d'ici.
         if let url = webView.url, !Browser.isInstagram(url) {
-            page.state = PageState(path: url.path, bar: false)
+            page.state = PageState(path: url.path, bar: false, ready: true)
+        } else {
+            page.state.ready = false
         }
         // Une page neuve : elle redira quelle conversation est ouverte, et reprendra ses couleurs.
         page.state.chat = ""

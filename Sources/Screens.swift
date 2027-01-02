@@ -153,6 +153,7 @@ struct GateView: View {
     @EnvironmentObject private var browser: Browser
     @State private var choosing = false
     let gate: Gate
+    let openMessages: () -> Void
 
     private var title: String {
         switch gate {
@@ -168,7 +169,7 @@ struct GateView: View {
             return "Tu as choisi de le bloquer de \(Store.hour(store.options.nightStart)) à \(Store.hour(store.options.nightEnd))."
         case .time:
             return "Instagram revient \(store.reopening)."
-                + (store.options.messagesAlways ? " Tes messages restent ouverts." : "")
+                + (store.options.messagesAlways ? " Tu peux encore ouvrir tes messages." : "")
         case .videos:
             return "Tu as atteint ta limite de \(store.options.videos) vidéos. Les photos et les messages restent ouverts."
         }
@@ -179,7 +180,7 @@ struct GateView: View {
             if gate == .videos {
                 Button("Revenir en arrière") { browser.back() }.buttonStyle(MainButton())
             } else if store.options.messagesAlways {
-                Button("Ouvrir mes messages") { browser.openMessages() }.buttonStyle(MainButton())
+                Button("Ouvrir mes messages", action: openMessages).buttonStyle(MainButton())
             }
             if gate == .time, store.options.extra { ignore }
         }

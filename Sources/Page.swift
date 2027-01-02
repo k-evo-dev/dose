@@ -51,6 +51,10 @@ struct PageState: Equatable {
     var bar = true
     /// La loupe n'a pas pu être placée dans la page : l'appli la montre en haut.
     var search = false
+    /// Le site n'a pas mis de flèche de retour : l'appli montre la sienne.
+    var back = false
+    /// La page a quelque chose à montrer.
+    var ready = false
     /// Le site demande de se connecter.
     var login = false
     /// La conversation ouverte et le nom de la personne.
@@ -85,6 +89,9 @@ final class Page {
     var lastURL: URL
     var watchers: Set<AnyCancellable> = []
     private var cover: UIView?
+    /// L'ancienne page et le sens du glissement, le temps que la nouvelle se dessine.
+    private var turning: (old: UIView, way: CGFloat)?
+    private var slide: UIViewPropertyAnimator?
 
     init(tab: Tab, url: URL) {
         self.tab = tab
@@ -102,6 +109,7 @@ final class Page {
         }
         view = SiteView(frame: CGRect(x: 0, y: 0, width: 390, height: 700), configuration: config)
         view.allowsBackForwardNavigationGestures = true
+        view.allowsLinkPreview = false // l'aperçu des liens au long appui fait « page web »
         view.scrollView.refreshControl = refresh
         view.isOpaque = false
         view.backgroundColor = .clear
@@ -147,9 +155,52 @@ final class Page {
         if view.scrollView.refreshControl !== wanted { view.scrollView.refreshControl = wanted }
     }
 
+    // MARK: Ouvrir et fermer une page dans un menu
+
+    /// `way` : 1 pour une page qui s'ouvre, -1 pour un retour. L'ancienne reste affichée jusqu'à `arrived`.
+    func turn(_ way: CGFloat) {
+        endTurn()
+        guard view.window != nil, !UIAccessibility.isReduceMotionEnabled,
+              let old = view.snapshotView(afterScreenUpdates: false) else { return }
+        old.frame = box.bounds
+        old.isUserInteractionEnabled = false
+        box.addSubview(old)
+        turning = (old, way)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self, weak old] in
+            if let self, let old, self.turning?.old === old, self.slide == nil { self.arrived() }
+        }
+    }
+
+    /// La nouvelle page est dessinée : elle glisse à sa place.
+    func arrived() {
+        guard let (old, way) = turning, slide == nil else { return }
+        let width = box.bounds.width
+        if way > 0 { box.bringSubviewToFront(view) }
+        view.transform = CGAffineTransform(translationX: way > 0 ? width : -width * 0.3, y: 0)
+        let slide = UIViewPropertyAnimator(duration: 0.32, dampingRatio: 1) { [view] in
+            view.transform = .identity
+            old.transform = CGAffineTransform(translationX: way > 0 ? -width * 0.3 : width, y: 0)
+        }
+        slide.addCompletion { [weak self] _ in self?.endTurn() }
+        self.slide = slide
+        slide.startAnimation()
+    }
+
+    private func endTurn() {
+        guard let old = turning?.old else { return }
+        turning = nil
+        if let slide, slide.state == .active {
+            slide.stopAnimation(true)
+        }
+        slide = nil
+        view.transform = .identity
+        old.removeFromSuperview()
+    }
+
     /// La page quitte l'écran : on garde son image, et ses vidéos s'arrêtent.
     func leave() {
         view.endEditing(true)
+        endTurn()
         keepCover()
         view.setAllMediaPlaybackSuspended(true)
     }

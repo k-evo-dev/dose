@@ -121,11 +121,22 @@ final class Store: ObservableObject {
 
     var videosLeft: Bool { options.videos == 0 || today.videos < options.videos }
 
+    /// Temps écoulé depuis le dernier passage, pas encore compté en entier.
+    private var waiting = 0.0
+
+    /// Compte le temps réel : même si l'appli prend du retard, aucune seconde n'est perdue.
     func tick(counting: Bool) {
+        let before = now
         now = Date()
-        guard counting else { return }
-        change { $0.seconds += 1 }
-        if today.seconds % 10 == 0 { keep() } // pas d'écriture à chaque seconde
+        guard counting else { return waiting = 0 }
+        let passed = now.timeIntervalSince(before)
+        waiting += passed > 0 && passed < 5 ? passed : 1 // l'iPhone était en veille, ou a changé d'heure
+        let whole = Int(waiting)
+        guard whole > 0 else { return }
+        waiting -= Double(whole)
+        let old = today.seconds
+        change { $0.seconds += whole }
+        if old / 10 != today.seconds / 10 { keep() } // pas d'écriture à chaque seconde
     }
 
     func addVideo() {
@@ -135,7 +146,10 @@ final class Store: ObservableObject {
 
     /// « Ignorer la limite » : des minutes en plus, seulement pour aujourd'hui.
     func ignoreLimit(minutes: Int) {
-        change { $0.bonus = ($0.bonus ?? 0) + minutes }
+        // Le temps passé dans les messages après la limite ne doit pas manger ces minutes.
+        let limit = options.minutes * 60 + (today.extra ? 300 : 0) + (today.bonus ?? 0) * 60
+        let over = (max(0, today.seconds - limit) + 59) / 60
+        change { $0.bonus = ($0.bonus ?? 0) + over + minutes }
         keep()
     }
 

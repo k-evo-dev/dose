@@ -27,7 +27,7 @@ réglables. Gratuite et open source, sans aucun coût pour le développeur ni le
 
 ### Entre dose.js et l'appli
 - L'appli donne `__doseConfig` et `__doseTab`, puis appelle `__dose.go / top / search / wear / keyboard / apply`.
-- dose.js envoie `page` (adresse, barre visible, loupe, connexion), `me` (pseudo, non lus), `chat` (conversation ouverte),
+- dose.js envoie `page` (adresse, barre visible, loupe, retour, prête, connexion), `turn` puis `arrived` (glissement d'une page à l'autre), `me` (pseudo, non lus), `chat` (conversation ouverte),
   `open` (lien vers un autre menu) et `video`. Un message identique au précédent n'est pas renvoyé, sauf `video` et `open`.
 
 ## État
@@ -41,12 +41,15 @@ réglables. Gratuite et open source, sans aucun coût pour le développeur ni le
 - Fluidité d'abord. Mesurer avant et après dans Chrome (processeur ralenti 4 fois) : rien qui relise toute la page à chaque changement.
 - Changer de menu = changer de fenêtre, jamais recharger. Dans une page, `go()` (pushState + popstate).
 - La barre du bas est celle de l'appli (Swift), fixe. Celle du site reste cachée (`data-dose-old`) et fournit pseudo, non lus et bouton « + ».
-- Icônes : toutes de la galerie Phosphor, en contour. Dans la barre du bas, seule celle du menu actif est pleine.
+- Icônes : toutes de la galerie Solar (bords arrondis), en contour. Celles que Dose ajoute en haut (réglages, fond) sont jaunes. Cloche rouge s'il y a du nouveau. Dans la barre du bas, seule celle du menu actif est pleine.
+- Jamais d'écouteur `touchmove` ou `touchend` non passif sur toute la page : l'iPhone attendrait le site avant de défiler (`guard`, `oneTap`).
+- Le temps passé dans les messages compte. Après la limite, l'écran de blocage s'affiche partout, avec un bouton vers les messages.
+- `go()` touche le vrai lien du site s'il existe, sinon annonce l'adresse, et recharge si rien ne s'affiche. Retour : `back()`, jamais vers un autre menu.
 - La page ne change pas de taille quand on défile. Elle se réduit seulement pour le clavier (`Browser.keyboard`),
   et la barre « OK » d'iOS est retirée (`SiteView`) : elle créait l'écart au-dessus du clavier.
 - Recherche : loupe sur l'accueil, avant la cloche. Si elle n'a pas de place, l'appli la montre dans la barre du haut.
 - Fil : après 10 publications masquées à la suite, `endFeed` arrête le chargement, sinon Instagram charge sans fin.
-- Profil : redessiné d'après la vraie appli. Trois onglets (J'aime, Enregistrés, Republiés) qui restent dans le profil. Note en bulle sur la photo. Pas de Threads.
+- Profil : une seule carte (`data-dose-card`), posée avant le site et non dedans, sinon elle se dédouble. Redessiné d'après la vraie appli. Trois onglets (J'aime, Enregistrés, Republiés) qui restent dans le profil. Note en bulle sur la photo. Pas de Threads.
 - Vidéos : meilleure qualité, 1440p au plus. Stories : 720p et chargées d'avance, pour passer vite d'une personne à l'autre.
 - Voir le texte de quelqu'un avant son envoi est impossible : Instagram signale seulement qu'il écrit.
 - Protection du compte ado : ne pas la désactiver ni la contourner.

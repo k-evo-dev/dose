@@ -21,7 +21,7 @@ passe, il faut compléter les listes de mots en haut de `Web/dose.js`.
 - Reels : tout bloquer, un seul à la fois, ou ne rien bloquer.
 - Limite de temps et de vidéos par jour. Une vidéo compte après 3 secondes de lecture, stories comprises.
 - « Ignorer la limite » quand le temps est fini : 5 minutes, 15 minutes ou 1 heure de plus. Se coupe dans les réglages.
-- Blocage de nuit, avec les messages toujours ouverts si tu veux.
+- Blocage de nuit, avec un bouton pour ouvrir quand même tes messages si tu veux.
 - Pubs et suggestions masquées.
 - Thème clair, sombre ou couleur au choix, photos en noir et blanc.
 - Fond et couleurs des bulles au choix pour chaque conversation, avec tes photos si tu veux. Seul ton téléphone les voit.
@@ -61,7 +61,7 @@ Liens reconnus : `dose://instagram`, `dose://messages`, `dose://open?u=` suivi d
 
 ## Icônes
 
-Icônes de la galerie [Phosphor](https://phosphoricons.com), licence MIT, Copyright (c) 2023 Phosphor Icons.
+Icônes de la galerie [Solar](https://www.figma.com/community/file/1166831539721848736), par 480 Design, licence [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), traits épaissis.
 
 ## Licence MIT
 

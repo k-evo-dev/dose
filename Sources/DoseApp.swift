@@ -31,24 +31,24 @@ struct MainView: View {
     @State private var dressing: Chat?
     @State private var warning = false
     @State private var started = false
+    /// « Ouvrir mes messages » a été touché sur un écran de blocage.
+    @State private var messagesOpen = false
 
     @State private var clock = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     /// Ce qui bloque Instagram en ce moment.
     private var gate: Gate? {
         if browser.now.signingIn { return nil }
-        if !freeMessages {
+        if !(messagesOpen && store.options.messagesAlways && browser.now.inMessages) {
             if store.isNight { return .night }
             if store.remaining == 0 { return .time }
         }
         return browser.now.noVideo ? .videos : nil
     }
 
-    private var freeMessages: Bool { store.options.messagesAlways && browser.now.inMessages }
-
     private var counting: Bool {
         phase == .active && store.welcomed && !settings && gate == nil && !browser.failed
-            && !browser.now.signingIn && !freeMessages
+            && !browser.now.signingIn
     }
 
     private var config: WebConfig {
@@ -93,6 +93,7 @@ struct MainView: View {
             .onChange(of: config) { browser.apply($0) }
             .onChange(of: dress) { wear($0) }
             .onChange(of: phase) { if $0 != .active { store.keep() } }
+            .onChange(of: browser.now.inMessages) { if !$0 { messagesOpen = false } }
             .onReceive(clock) { _ in tick() }
             .onOpenURL(perform: open)
             .sheet(isPresented: $settings) { SettingsView() }
@@ -106,15 +107,15 @@ struct MainView: View {
                 ZStack(alignment: .top) {
                     WebContainer(browser: browser, dark: dark)
                         .accessibilityHidden(gate != nil || browser.failed)
-                    if browser.loading {
-                        GeometryReader { geo in
-                            Color.sun.frame(width: geo.size.width * browser.progress, height: 3)
-                        }
-                        .frame(height: 3)
-                        .accessibilityHidden(true)
+                    if !browser.now.ready, !browser.failed {
+                        WaitView(background: background)
+                            .transition(.opacity)
                     }
                     if let gate {
-                        GateView(gate: gate)
+                        GateView(gate: gate) {
+                            messagesOpen = true
+                            browser.openMessages()
+                        }
                     } else if browser.failed {
                         FailureView()
                     }
@@ -134,6 +135,7 @@ struct MainView: View {
 
     private var topBar: some View {
         TopBar(background: background,
+               back: browser.now.back && gate == nil ? { browser.back() } : nil,
                search: browser.now.search && gate == nil ? { browser.search() } : nil,
                dress: !browser.now.chat.isEmpty && gate == nil
                    ? { dressing = Chat(id: browser.now.chat, person: browser.now.person) } : nil) { settings = true }
@@ -180,9 +182,10 @@ struct MainView: View {
 
     private func tick() {
         guard phase == .active else { return }
+        let before = store.remaining ?? 0
         store.tick(counting: counting)
         // Après « Ignorer la limite » pour 5 minutes, le prévenir tout de suite n'aurait pas de sens.
-        if counting, store.remaining == 300, store.options.minutes > 5, store.today.bonus == nil, !store.today.extra {
+        if counting, before > 300, let left = store.remaining, left <= 300, store.options.minutes > 5, store.today.bonus == nil, !store.today.extra {
             warning = true
             UIAccessibility.post(notification: .announcement, argument: "Plus que 5 minutes aujourd’hui")
             DispatchQueue.main.asyncAfter(deadline: .now() + 6) { warning = false }
@@ -206,13 +209,16 @@ struct MainView: View {
 /// Toujours de la même hauteur : la page n'a pas à se redessiner quand on défile.
 struct TopBar: View {
     @EnvironmentObject private var store: Store
+    @Environment(\.colorScheme) private var scheme
     let background: Color
+    let back: (() -> Void)?
     let search: (() -> Void)?
     let dress: (() -> Void)?
     let openSettings: () -> Void
 
     var body: some View {
         HStack(spacing: 8) {
+            if let back { button("arrow-left", "Retour", yellow: false, back).padding(.leading, -12) }
             if store.options.showRemaining, let left = store.remaining {
                 DoseLevel(level: Double(left) / Double(store.options.minutes * 60))
                     .frame(width: 16, height: 18)
@@ -223,7 +229,7 @@ struct TopBar: View {
                     .accessibilityLabel(left < 60 ? "Moins d’une minute restante" : "\(left / 60) minutes restantes")
             }
             Spacer()
-            if let search { button("magnifying-glass", "Rechercher", search) }
+            if let search { button("magnifying-glass", "Rechercher", yellow: false, search) }
             if let dress { button("palette", "Fond et couleurs", dress) }
             button("sliders-horizontal", "Réglages", openSettings)
         }
@@ -233,11 +239,32 @@ struct TopBar: View {
         .background(background)
     }
 
-    private func button(_ icon: String, _ name: String, _ action: @escaping () -> Void) -> some View {
+    /// En jaune : ce que Dose ajoute à Instagram.
+    private func button(_ icon: String, _ name: String, yellow: Bool = true, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Icon(name: icon, size: 21).frame(width: 44, height: 34).contentShape(Rectangle())
+            Icon(name: icon, size: 23)
+                .foregroundColor(yellow ? (scheme == .dark ? .sun : Color(hex: "#D99A00")) : .primary)
+                .frame(width: 44, height: 36)
+                .contentShape(Rectangle())
         }
         .accessibilityLabel(name)
+    }
+}
+
+/// Le temps que le site se dessine : le logo sur le fond de l'appli, plutôt qu'une page web vide.
+struct WaitView: View {
+    let background: Color
+    @State private var faded = false
+
+    var body: some View {
+        DoseLevel(level: 0.55)
+            .frame(width: 60, height: 66)
+            .opacity(faded ? 0.35 : 1)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(background)
+            .allowsHitTesting(false)
+            .accessibilityLabel("Chargement")
+            .onAppear { withAnimation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) { faded = true } }
     }
 }
 
